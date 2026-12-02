@@ -769,13 +769,14 @@ def mark_co_moves(stocks, market):
             chg, gap = event_move(bars, i)
             win = [b[5] for b in bars[max(0, i - 20):i]]
             vr = bars[i][5] / (sum(win) / len(win)) if win and sum(win) else 0
-            text = None
+            text, ck = None, None
             m = (market.get(d) or {}).get(s.get("market"))
             if m:
                 hit = co_move(chg, gap, vr, m[0], m[1], 0.02, 0.015)
                 if hit:
                     who = MKT_NAME.get(s.get("market"), s.get("market"))
                     k, r = hit
+                    ck = why_key(d, s.get("market"), k, r)
                     text = (f"{who} {abs(r) * 100:.1f}% {'상승' if r > 0 else '하락'}한 날 거래량 동반 급증" if k == "v"
                             else f"{who} {'시초가 ' if k == 'g' else ''}{abs(r) * 100:.1f}% 동반 {_move_word(r, k == 'g')}")
             if not text and len(peers) >= 2:
@@ -786,6 +787,7 @@ def mark_co_moves(stocks, market):
                     hit = co_move(chg, gap, vr, pc, pg, 0.03, 0.02)
                     if hit:
                         k, r = hit
+                        ck = why_key(d, sec, k, r)
                         names = [stocks[p]["name"] for p, x in zip([p for p in peers if d in moves[p]], pm)
                                  if (x[1] if k == "g" else x[0]) * r > 0][:2]
                         tail = f" ({'·'.join(names)} 등)" if names else ""
@@ -793,16 +795,170 @@ def mark_co_moves(stocks, market):
                                 else f"{sec} 관련주 {'시초가 ' if k == 'g' else ''}평균 {abs(r) * 100:.1f}% 동반 {_move_word(r, k == 'g')}{tail}")
             e = s["events"].get(d)
             if text:
-                s["events"].setdefault(d, {})["co"] = text
+                s["events"].setdefault(d, {}).update({"co": text, "ck": ck})
                 total += 1
-            elif e and "co" in e:
-                e.pop("co")
+            elif e:
+                for f in ("co", "ck", "cw"):
+                    e.pop(f, None)
     return total
 
 
 def own_events(stock):
     """시장·업종 동반을 뺀, 이 종목만의 이벤트 날짜."""
     return {d for d in detect_events(stock["bars"]) if not stock["events"].get(d, {}).get("co")}
+
+
+
+# ---------------------------------------------------------------- 동반 움직임의 이유 기사 (시장·업종 시황)
+WHY_FILE = DATA / "_why.json"
+WHY_VER = 1
+REASON_MAX_CALLS = 1500    # 하루 상한 (날짜당 3~4회)
+REASON_CALLS = 0
+SECTOR_KW = {   # 업종 → (검색어, 제목에서 찾을 말들...)
+    "반도체·전자": ("반도체", "반도체"), "전기장비·배터리": ("2차전지", "2차전지", "이차전지", "배터리", "전력기기", "전선"),
+    "제약·바이오": ("제약바이오", "바이오", "제약"), "자동차": ("자동차주", "자동차", "완성차"),
+    "조선·항공·방산": ("조선 방산", "조선", "방산"), "은행·금융지주": ("은행주", "은행", "금융지주", "금융주"),
+    "증권": ("증권주", "증권"), "보험": ("보험주", "보험"), "화학": ("화학주", "화학", "석유화학"),
+    "철강·금속": ("철강주", "철강", "비철"), "건설": ("건설주", "건설"), "게임·소프트웨어": ("게임주", "게임"),
+    "엔터·미디어": ("엔터주", "엔터"), "인터넷·플랫폼": ("인터넷 플랫폼", "플랫폼", "인터넷"), "통신": ("통신주", "통신"),
+    "전력·가스": ("유틸리티", "전력", "가스", "한전", "유틸리티"), "해운": ("해운주", "해운"), "항공": ("항공주", "항공"),
+    "유통": ("유통주", "유통"), "식품": ("음식료", "음식료", "식품"),
+}
+WHY_UP = ("상승", "급등", "강세", "반등", "올라", "오른", "폭등", "랠리", "훈풍", "회복", "돌파", "최고", "↑", "껑충", "날아")
+WHY_DN = ("하락", "급락", "약세", "내려", "내린", "폭락", "추락", "쇼크", "충격", "공포", "↓", "털썩", "무너", "와르르", "흔들", "검은")
+WHY_SKIP = re.compile(r"중국|日 증시|일본 증시|美 증시|미국 증시|뉴욕|유럽|야간선물|선물|모닝|브리핑|\[AI|해외 증시")
+WHY_WEAK = re.compile(r"전망|프리뷰|투자전략|데이터랩|오늘의 증시|주요 종목|ETF|종목은\?|수익률|어제장|내일|새벽배송|장전|\?|될까|할까|반등하나|TOP|상승주|하락주|순위")
+WHY_CAUSE = re.compile(r"(에|여파|속|우려|기대|덕|탓|발|영향|충격|쇼크|공포|훈풍)[\s,…·.]")
+
+
+def reason_page(query, start=1, sort="sim"):
+    global REASON_CALLS
+    if REASON_CALLS >= REASON_MAX_CALLS:
+        return None
+    REASON_CALLS += 1
+    r = http_get(NEWS_URL, params={"query": query, "display": 100, "start": start, "sort": sort},
+                 headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_SECRET})
+    if r.status_code != 200:
+        raise RuntimeError(f"뉴스 API HTTP {r.status_code}: {r.text[:200]}")
+    return r.json().get("items", [])
+
+
+def why_key(d, who, kind, r):
+    return f"{d}|{who}|{'g' if kind == 'g' else 'c'}|{'+' if r > 0 else '-'}"
+
+
+def pick_reason(items, d, words, up, gap, bonus=0):
+    best = None
+    for it in items:
+        try:
+            t = parsedate_to_datetime(it.get("pubDate")).astimezone(KST)
+        except (TypeError, ValueError):
+            continue
+        title = clean(it.get("title"))
+        if t.date().isoformat() != d or not any(w in title for w in words) or WHY_SKIP.search(title):
+            continue
+        if not any(w in title for w in (WHY_UP if up else WHY_DN)):
+            continue
+        sc = (2 if WHY_CAUSE.search(title) else 0) - (3 if WHY_WEAK.search(title) else 0)
+        if any(w in title for w in (WHY_DN if up else WHY_UP)):
+            sc -= 2                                       # 반대 방향 말도 섞인 제목은 뒤로
+        if gap and re.search("출발|개장|갭", title):
+            sc += 2
+        if not gap and "마감" in title:
+            sc += 2
+        url = it.get("originallink") or it.get("link")
+        press, major = press_of(url)
+        sc += (1 if major else 0) + bonus
+        when = t.timestamp() if gap else -t.timestamp()    # 갭은 이른 기사, 등락은 늦은(마감) 기사 우선
+        cand = (sc, -when, {"t": title, "u": url, "p": press, "tm": t.strftime("%Y-%m-%d %H:%M")})
+        if best is None or cand[:2] > best[:2]:
+            best = cand
+    return best[2] if best and best[0] >= 1 else None
+
+
+_GAP_FEED = {}
+
+
+def gap_feed(name, up):
+    """'코스피 갭상승' 같은 드문 검색어는 최신순으로 몇 쪽만 넘겨도 몇 년 치가 나와서 한 번만 받아 둠."""
+    key = (name, up)
+    if key not in _GAP_FEED:
+        items = []
+        for st in (1, 101, 201, 301):
+            page = reason_page(f"{name} {'갭상승' if up else '갭하락'}", st, "date")
+            if not page:
+                break
+            items += page
+        _GAP_FEED[key] = items
+    return _GAP_FEED[key]
+
+
+def find_reason(key):
+    """이유 기사 dict, 못 찾으면 None, 오늘 호출 상한이면 False."""
+    d, who, kind, sign = key.split("|")
+    up, gap = sign == "+", kind == "g"
+    m, dd = int(d[5:7]), int(d[8:10])
+    word = "상승" if up else "하락"
+    if who in MKT_NAME:
+        name = MKT_NAME[who]
+        words = (name,)
+        queries = [f"{m}월 {dd}일 {name}", f"{m}월 {dd}일 {name} {'출발' if gap else '마감'}",
+                   f"{name} {word} {'출발' if gap else '마감'} {m}월 {dd}일"]
+        items = list(gap_feed(name, up)) if gap else []
+    else:
+        kw = SECTOR_KW.get(who)
+        if not kw:
+            return None
+        words = kw[1:]
+        queries = [f"{m}월 {dd}일 {kw[0]}", f"{kw[0]} {word} {m}월 {dd}일"]
+        items = []
+    for qy in queries:
+        page = reason_page(qy)
+        if page is None:
+            return False
+        items += page
+    return pick_reason(items, d, words, up, gap, 0 if who in MKT_NAME else 1)   # 업종 기사는 마감 시황 형식이 드물어서 +1
+
+
+def attach_reasons(stocks):
+    """동반 이벤트의 이유 기사: 날짜·시장(업종)별로 한 번만 찾아서 모든 종목이 같이 씀. 남은 건수 반환."""
+    why = load_json(WHY_FILE, {})
+    keys = sorted({e["ck"] for s in stocks.values() for e in s["events"].values() if e.get("ck")}, reverse=True)
+    todo = [k for k in keys if k not in why or (why[k].get("none") and why[k].get("v", 0) < WHY_VER)]
+    done = 0
+    if todo and NAVER_ID and NAVER_SECRET:
+        log(f"🧭 동반 움직임 이유 기사 찾기: {len(todo)}건")
+        for k in todo:
+            if time_up():
+                break
+            try:
+                found = find_reason(k)
+                if found is None and k.split("|")[1] not in MKT_NAME:
+                    # 업종 기사가 없으면 같은 날 같은 방향의 시장 시황 기사로 대신 (업종이 시장 따라 움직인 경우가 많음)
+                    d, _, kind, sign = k.split("|")
+                    mkey = f"{d}|KOSPI|{kind}|{sign}"
+                    if mkey not in why:
+                        why[mkey] = find_reason(mkey) or {"none": 1, "v": WHY_VER}
+                    found = why[mkey] if why[mkey] and not why[mkey].get("none") else None
+            except Exception as err:
+                warn(f"이유 기사 {k}: {err}")
+                break
+            if found is False:
+                break
+            why[k] = found or {"none": 1, "v": WHY_VER}
+            done += 1
+        log(f"   {done}건 확인, 호출 {REASON_CALLS}회" + (" (나머지는 다음 실행 때)" if done < len(todo) else ""))
+    keep = set(keys)
+    why = {k: v for k, v in why.items() if k in keep}
+    save_json(WHY_FILE, why)
+    for s in stocks.values():
+        for e in s["events"].values():
+            w = why.get(e.get("ck") or "")
+            if w and not w.get("none"):
+                e["cw"] = w
+            else:
+                e.pop("cw", None)
+    return len(todo) - done
 
 
 def fill_pin_titles(limit=50):
@@ -1051,6 +1207,12 @@ def main():
                     warn(f"{s['name']} 과거 기사: {err}")
             log(f"   {done}종목 완료, 호출 {BACKFILL_CALLS}회" + (" (나머지는 내일 이어서)" if done < len(todo) else ""))
         meta["backfill_left"] = len(todo) - (done if todo else 0)
+
+    # 4-3) 동반 움직임 이유 기사 (시장·업종 시황)
+    try:
+        meta["why_left"] = attach_reasons(stocks)
+    except Exception as err:
+        warn(f"이유 기사: {err}")
 
     # 5) 저장
     index = []

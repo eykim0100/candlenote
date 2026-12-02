@@ -516,7 +516,7 @@ async function ensure(s){
   const d=await r.json();
   s.bars=stats(d.bars.map(([time,open,high,low,close,volume])=>({time,open,high,low,close,volume})));
   const ev=d.events||{};
-  s.bars.forEach(b=>{const e=ev[b.time];b.news=e&&e.n||null;b.disc=e&&e.d||null;b.nb=!!(e&&e.nb);b.co=e&&e.co||null;});
+  s.bars.forEach(b=>{const e=ev[b.time];b.news=e&&e.n||null;b.disc=e&&e.d||null;b.nb=!!(e&&e.nb);b.co=e&&e.co||null;b.cw=e&&e.cw||null;});
   s.shares=d.shares||0; s.info=d.info||null; s.notesFile=d.notes||null;
   const f=d.fin, T=v=>v==null?null:v/1e12;
   s.fin2=f?{fs:f.fs,y:(f.y||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),q:(f.q||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),niYear:f.ni_year}:null;
@@ -681,7 +681,11 @@ function renderDetail(){
       html+=`<div class="news">
         <div class="label">시장과 함께 움직인 날</div>
         <p class="co-line">${esc(b.co)}</p>
-        <p class="fine">이 종목만의 소식보다 시장이나 같은 업종 전체 흐름의 영향이 컸던 날이라 기사를 따로 붙이지 않았어요.</p>
+        ${b.cw?`<div class="src"><span class="tag">이유</span><span>${esc(b.cw.p)} · ${esc(b.cw.tm.slice(5).replace('-','.'))}</span></div>
+        <h3>${esc(b.cw.t)}</h3>
+        <a class="go" href="${esc(b.cw.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
+        <p class="fine">그날 시장·업종 흐름을 다룬 기사 중에서 자동으로 고른 기사예요.</p>`
+        :`<p class="fine">이 종목만의 소식보다 시장이나 같은 업종 전체 흐름의 영향이 컸던 날이에요. 이유를 다룬 기사는 매일 조금씩 자동으로 찾아서 채우고 있어요.</p>`}
         ${b.disc?`<div class="src">${discHtml(b.disc)}</div>`:''}
         <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a></p>
       </div>`;
