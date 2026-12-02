@@ -827,7 +827,7 @@ SECTOR_KW = {   # 업종 → (검색어, 제목에서 찾을 말들...)
 WHY_UP = ("상승", "급등", "강세", "반등", "올라", "오른", "폭등", "랠리", "훈풍", "회복", "돌파", "최고", "↑", "껑충", "날아")
 WHY_DN = ("하락", "급락", "약세", "내려", "내린", "폭락", "추락", "쇼크", "충격", "공포", "↓", "털썩", "무너", "와르르", "흔들", "검은")
 WHY_SKIP = re.compile(r"중국|日 증시|일본 증시|美 증시|미국 증시|뉴욕|유럽|야간선물|선물|모닝|브리핑|\[AI|해외 증시")
-WHY_WEAK = re.compile(r"전망|프리뷰|투자전략|데이터랩|오늘의 증시|주요 종목|ETF|종목은\?|수익률|어제장|내일|새벽배송|장전|\?|될까|할까|반등하나|TOP|상승주|하락주|순위")
+WHY_WEAK = re.compile(r"전망|프리뷰|투자전략|데이터랩|오늘의 증시|주요 종목|ETF|종목은\?|수익률|어제장|내일|새벽배송|장전|\?|될까|할까|반등하나|TOP|상승주|하락주|순위|주가[,\s]+\d|팟캐스트|채권|체감경기")
 WHY_CAUSE = re.compile(r"(에|여파|속|우려|기대|덕|탓|발|영향|충격|쇼크|공포|훈풍)[\s,…·.]")
 
 
@@ -924,7 +924,8 @@ def attach_reasons(stocks):
     """동반 이벤트의 이유 기사: 날짜·시장(업종)별로 한 번만 찾아서 모든 종목이 같이 씀. 남은 건수 반환."""
     why = load_json(WHY_FILE, {})
     keys = sorted({e["ck"] for s in stocks.values() for e in s["events"].values() if e.get("ck")}, reverse=True)
-    todo = [k for k in keys if k not in why or (why[k].get("none") and why[k].get("v", 0) < WHY_VER)]
+    todo = [k for k in keys if k not in why or (why[k].get("none") and why[k].get("v", 0) < WHY_VER)
+            or WHY_WEAK.search(why[k].get("t", ""))]    # 약한 기사로 골라 둔 건 다시 찾기
     done = 0
     if todo and NAVER_ID and NAVER_SECRET:
         log(f"🧭 동반 움직임 이유 기사 찾기: {len(todo)}건")
