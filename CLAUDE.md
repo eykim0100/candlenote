@@ -7,7 +7,7 @@
 - `index.html` — 화면 전체 (한 파일, lightweight-charts 4.1.3 CDN). `data/kr/index.json`이 없으면 샘플 데이터로 표시
 - `scripts/collect_kr.py` — 국내 데이터 수집 (공공데이터 시세 → 시총 상위 100, DART 재무·배당·기업정보·공시, NAVER API HUB 뉴스)
 - `.github/workflows/update.yml` — 평일 14:07 KST 자동 실행, `data/` 커밋 (`git pull --rebase` 후 push)
-- `data/kr/*.json` — 수집 결과 (자동 생성, 직접 고치지 말 것)
+- `data/kr/*.json` — 수집 결과 (자동 생성, 직접 고치지 말 것). `_market.json`은 코스피·코스닥 일별 평균 등락(동반 움직임 판정용)
 - `data/kr_notes.json`, `data/kr_pins.json`, `data/sector_avg.json` — 사이트 편집 모드에서 사용자가 직접 입력한 값 (GitHub API로 저장됨)
 
 ## 규칙

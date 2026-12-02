@@ -97,6 +97,8 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .legend b{color:var(--fg);font-weight:500}
 .hint{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:6px}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
+.dot.co{background:var(--muted)}
+.co-line{font-size:14px;font-weight:600;margin:0}
 
 .detail{padding:16px;display:flex;flex-direction:column;gap:14px}
 .d-top{display:flex;justify-content:space-between;align-items:center;gap:8px}
@@ -253,7 +255,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
             </div>
           </div>
           <div class="chart-box"><div class="legend num" id="legend"></div><div id="chart"></div></div>
-          <div class="hint"><span class="dot"></span>표시된 날은 갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 아무 캔들이나 눌러보세요.</div>
+          <div class="hint"><span class="dot"></span>표시된 날은 갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. <span class="dot co"></span>회색은 시장·업종이 다 같이 움직인 날이에요. 아무 캔들이나 눌러보세요.</div>
         </div>
         <div class="card detail" id="detail" aria-live="polite"></div>
       </div>
@@ -509,7 +511,7 @@ async function ensure(s){
   const d=await r.json();
   s.bars=stats(d.bars.map(([time,open,high,low,close,volume])=>({time,open,high,low,close,volume})));
   const ev=d.events||{};
-  s.bars.forEach(b=>{const e=ev[b.time];b.news=e&&e.n||null;b.disc=e&&e.d||null;b.nb=!!(e&&e.nb);});
+  s.bars.forEach(b=>{const e=ev[b.time];b.news=e&&e.n||null;b.disc=e&&e.d||null;b.nb=!!(e&&e.nb);b.co=e&&e.co||null;});
   s.shares=d.shares||0; s.info=d.info||null; s.notesFile=d.notes||null;
   const f=d.fin, T=v=>v==null?null:v/1e12;
   s.fin2=f?{fs:f.fs,y:(f.y||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),q:(f.q||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),niYear:f.ni_year}:null;
@@ -606,8 +608,8 @@ function applyTheme(){
   setMarkers();
 }
 function setMarkers(){
-  const acc=css('--accent'),fg=css('--fg');
-  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel).map(b=>({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:acc,shape:'circle',size:.7}));
+  const acc=css('--accent'),fg=css('--fg'),mu=css('--muted');
+  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel).map(b=>({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:b.co&&!pinOf(cur,b)?mu:acc,shape:'circle',size:b.co&&!pinOf(cur,b)?.5:.7}));
   if(sel!=null){const b=cur.bars[sel];m.push({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:fg,shape:b.chg>=0?'arrowDown':'arrowUp',text:'선택',size:1.2});}
   m.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0);
   candle.setMarkers(m);
@@ -642,7 +644,7 @@ function searchUrl(i,q){
 function discHtml(d){return d?`<a class="tag disc" href="${esc(d.u)}" target="_blank" rel="noopener" title="DART 공시 원문 열기">공시 · ${esc(d.t)} ↗</a>`:''}
 function renderDetail(){
   const b=cur.bars[sel];
-  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span class="pill ${b.chg>=0?'up':'down'}">${b.kind}</span>`:''}</div>
+  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span class="pill ${b.chg>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>`:''}</div>
   <dl class="ohlc num">
     <div><dt>시가</dt><dd>${px(b.open)}</dd></div><div><dt>종가</dt><dd>${px(b.close)}</dd></div>
     <div><dt>고가</dt><dd>${px(b.high)}</dd></div><div><dt>저가</dt><dd>${px(b.low)}</dd></div>
@@ -659,7 +661,7 @@ function renderDetail(){
         <a class="go" href="${esc(pin.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">같은 날 다른 기사 보기 ↗</a></p>
       </div>`;
-    } else if(b.news){
+    } else if(b.news&&!b.co){
       const n=b.news;
       html+=`<div class="news">
         <div class="label">이날의 주요 뉴스</div>
@@ -667,6 +669,14 @@ function renderDetail(){
         <h3>${esc(n.t)}</h3>
         <a class="go" href="${esc(n.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine">네이버 뉴스 검색에서 자동으로 고른 기사예요. <a href="${s.url}" target="_blank" rel="noopener">같은 날 다른 기사 보기 ↗</a></p>
+      </div>`;
+    } else if(b.co){
+      html+=`<div class="news">
+        <div class="label">시장과 함께 움직인 날</div>
+        <p class="co-line">${esc(b.co)}</p>
+        <p class="fine">이 종목만의 소식보다 시장이나 같은 업종 전체 흐름의 영향이 컸던 날이라 기사를 따로 붙이지 않았어요.</p>
+        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>`:''}
+        <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a></p>
       </div>`;
     } else if(b.event){
       const why=b.nb?'이날은 조건에 맞는 기사를 자동으로 찾지 못했어요.':'지난 이벤트 기사는 매일 조금씩 자동으로 찾아서 채우고 있어요.';
@@ -725,8 +735,10 @@ $('detail').addEventListener('click',async e=>{
 });
 function renderEvents(){
   const from=Math.max(0,cur.bars.length-250);
-  const ev=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i>=from).reverse();
-  $('evlist').innerHTML=ev.length?ev.map(b=>`<button data-i="${b.i}" aria-current="${b.i===sel}"><span class="dt num">${dlabel(b.i,true)}${pinOf(cur,b)?' · 고른 기사':b.news?' · 뉴스':b.disc?' · 공시':''}</span><span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span></button>`).join(''):'<span class="fine">최근 1년 동안 큰 움직임이 없었어요.</span>';
+  const ev=cur.bars.filter(b=>((b.event&&!b.co)||pinOf(cur,b))&&b.i>=from).reverse();
+  const nco=cur.bars.filter(b=>b.event&&b.co&&!pinOf(cur,b)&&b.i>=from).length;
+  $('evlist').innerHTML=(ev.length?ev.map(b=>`<button data-i="${b.i}" aria-current="${b.i===sel}"><span class="dt num">${dlabel(b.i,true)}${pinOf(cur,b)?' · 고른 기사':b.news?' · 뉴스':b.disc?' · 공시':''}</span><span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span></button>`).join(''):'<span class="fine">최근 1년 동안 이 종목만의 큰 움직임이 없었어요.</span>')
+    +(nco?`<span class="fine">시장·업종이 다 같이 움직인 ${nco}일은 목록에서 빼고 차트에 회색 점으로만 표시했어요.</span>`:'');
 }
 $('evlist').addEventListener('click',e=>{const b=e.target.closest('button');if(b)select(+b.dataset.i,true)});
 

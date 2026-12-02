@@ -412,7 +412,8 @@ def collect_company(corp):
         hm = "http://" + hm
     est = j.get("est_dt") or ""
     return {"ceo": j.get("ceo_nm"), "est": iso(est) if len(est) == 8 else None, "hm": hm or None,
-            "adres": j.get("adres"), "eng": j.get("corp_name_eng")}
+            "adres": j.get("adres"), "eng": j.get("corp_name_eng"),
+            "ind": j.get("induty_code") or ""}
 
 
 DISC_SKIP = ("임원ㆍ주요주주특정증권등소유상황보고서", "주식등의대량보유상황보고서", "특정증권등소유상황",
@@ -660,6 +661,150 @@ def find_news(name, date_iso, prev_iso, move):
 
 
 # ---------------------------------------------------------------- 직접 고정한 기사: 제목 채우기
+
+# ---------------------------------------------------------------- 시장·업종 동반 움직임
+# 시장 전체나 같은 업종이 다 같이 움직인 날은 '이 종목만의 이벤트'가 아니므로 따로 표시 (뉴스도 안 찾음)
+MARKET_FILE = DATA / "_market.json"
+MARKET_DAYS = 300          # 시장 흐름을 계산해 둘 최근 거래일 수
+MARKET_BUDGET = 10 * 60    # 한 번 실행에서 과거 시장 흐름 받기에 쓸 최대 시간(초)
+MKT_NAME = {"KOSPI": "코스피", "KOSDAQ": "코스닥"}
+# DART 업종코드(한국표준산업분류) 앞 두 자리 → 화면에 쓸 업종 이름. 여러 업종이 섞인 도매(46)·지주회사(71)는 제외
+SECTOR_NAME = {
+    "10": "식품", "11": "음료", "13": "섬유", "14": "의류", "20": "화학", "21": "제약·바이오", "70": "제약·바이오",
+    "22": "고무·플라스틱", "23": "시멘트·유리", "24": "철강·금속", "25": "금속가공", "26": "반도체·전자",
+    "27": "의료·정밀기기", "28": "전기장비·배터리", "29": "기계", "30": "자동차", "31": "조선·항공·방산",
+    "35": "전력·가스", "41": "건설", "42": "건설", "47": "유통", "49": "운송", "50": "해운", "51": "항공",
+    "52": "물류", "58": "게임·소프트웨어", "59": "엔터·미디어", "60": "방송", "61": "통신", "62": "IT 서비스",
+    "63": "인터넷·플랫폼", "64": "은행·금융지주", "65": "보험", "66": "증권",
+}
+
+
+def sector_of(stock):
+    ind = str((stock.get("info") or {}).get("ind") or "")[:2]
+    return SECTOR_NAME.get(ind)
+
+
+def market_of_day(rows):
+    """그날 전체 종목 시세 → 시장별 시가총액 가중 평균 [등락률, 시가 갭]."""
+    acc = {}
+    for r in rows:
+        if not is_common_stock(r):
+            continue
+        c, vs, o, cap = to_int(r.get("clpr")), to_int(r.get("vs")), to_int(r.get("mkp")), to_int(r.get("mrktTotAmt"))
+        if not c or not cap:
+            continue
+        prev = c - (vs or 0)
+        if prev <= 0:
+            continue
+        a = acc.setdefault(r.get("mrktCtg"), [0.0, 0.0, 0.0])
+        a[0] += cap * (c / prev - 1)
+        a[1] += cap * ((o / prev - 1) if o and o > 0 else 0)
+        a[2] += cap
+    return {m: [round(a[0] / a[2], 5), round(a[1] / a[2], 5)] for m, a in acc.items() if a[2]}
+
+
+def update_market(stocks, latest_rows, latest):
+    """오늘 것은 이미 받은 전체 시세로 계산, 빠진 과거 날짜는 최근 것부터 시간 예산 안에서 채움."""
+    mk = load_json(MARKET_FILE, {})
+    days = mk.setdefault("days", {})
+    days[latest.isoformat()] = market_of_day(latest_rows)
+    dates = sorted({b[0] for s in stocks.values() for b in s["bars"]})[-MARKET_DAYS:]
+    need = [d for d in reversed(dates) if d not in days]
+    t0, done = time.monotonic(), 0
+    for d in need:
+        if time_up() or time.monotonic() - t0 > MARKET_BUDGET:
+            break
+        try:
+            days[d] = market_of_day(price_all(basDt=d.replace("-", "")))
+            done += 1
+        except Exception as e:
+            warn(f"시장 흐름 {d}: {e}")
+            break
+    keep = set(dates)
+    mk["days"] = {d: v for d, v in sorted(days.items()) if d in keep}
+    left = len(need) - done
+    if need:
+        log(f"🌐 과거 시장 흐름 {done}일 받음" + (f", {left}일은 다음 실행 때" if left else ""))
+    save_json(MARKET_FILE, mk)
+    return mk["days"]
+
+
+def _move_word(r, gap):
+    return ("갭상승" if r > 0 else "갭하락") if gap else ("상승" if r > 0 else "하락")
+
+
+def co_move(chg, gap, vr, ref_c, ref_g, strong_c, strong_g):
+    """기준(시장/업종) 움직임으로 설명되는 날이면 ('c' 또는 'g', 기준값) 아니면 None."""
+    if abs(ref_c) < strong_c and abs(ref_g) < strong_g:
+        return None                                   # 기준이 별로 안 움직임
+    if abs(chg - ref_c) >= 0.04 or abs(gap - ref_g) >= 0.025:
+        return None                                   # 기준을 빼고도 크게 움직임 → 이 종목만의 일
+    by_chg, by_gap = abs(chg) >= 0.05, abs(gap) >= 0.03
+    if by_chg and chg * ref_c > 0:
+        return ("c", ref_c)
+    if by_gap and gap * ref_g > 0:
+        return ("g", ref_g)
+    if not by_chg and not by_gap:                      # 거래량만 급증한 날
+        return ("v", ref_c) if abs(ref_c) >= strong_c else None
+    return None
+
+
+def mark_co_moves(stocks, market):
+    """이벤트마다 시장·업종 동반 여부를 판단해 events[d]['co']에 한 줄 요약 저장."""
+    groups = {}
+    for code, s in stocks.items():
+        sec = sector_of(s)
+        if sec:
+            groups.setdefault(sec, []).append(code)
+    moves = {code: {s["bars"][i][0]: event_move(s["bars"], i) for i in range(1, len(s["bars"]))}
+             for code, s in stocks.items()}
+    total = 0
+    for code, s in stocks.items():
+        bars = s["bars"]
+        dates = [b[0] for b in bars]
+        sec = sector_of(s)
+        peers = [p for p in groups.get(sec, []) if p != code]
+        for d in detect_events(bars):
+            i = dates.index(d)
+            chg, gap = event_move(bars, i)
+            win = [b[5] for b in bars[max(0, i - 20):i]]
+            vr = bars[i][5] / (sum(win) / len(win)) if win and sum(win) else 0
+            text = None
+            m = (market.get(d) or {}).get(s.get("market"))
+            if m:
+                hit = co_move(chg, gap, vr, m[0], m[1], 0.02, 0.015)
+                if hit:
+                    who = MKT_NAME.get(s.get("market"), s.get("market"))
+                    k, r = hit
+                    text = (f"{who} {abs(r) * 100:.1f}% {'상승' if r > 0 else '하락'}한 날 거래량 동반 급증" if k == "v"
+                            else f"{who} {'시초가 ' if k == 'g' else ''}{abs(r) * 100:.1f}% 동반 {_move_word(r, k == 'g')}")
+            if not text and len(peers) >= 2:
+                pm = [moves[p][d] for p in peers if d in moves[p]]
+                if len(pm) >= 2:
+                    pc = sorted(x[0] for x in pm)[len(pm) // 2]
+                    pg = sorted(x[1] for x in pm)[len(pm) // 2]
+                    hit = co_move(chg, gap, vr, pc, pg, 0.03, 0.02)
+                    if hit:
+                        k, r = hit
+                        names = [stocks[p]["name"] for p, x in zip([p for p in peers if d in moves[p]], pm)
+                                 if (x[1] if k == "g" else x[0]) * r > 0][:2]
+                        tail = f" ({'·'.join(names)} 등)" if names else ""
+                        text = (f"{sec} 관련주 평균 {abs(r) * 100:.1f}% {'상승' if r > 0 else '하락'}한 날 거래량 동반 급증{tail}" if k == "v"
+                                else f"{sec} 관련주 {'시초가 ' if k == 'g' else ''}평균 {abs(r) * 100:.1f}% 동반 {_move_word(r, k == 'g')}{tail}")
+            e = s["events"].get(d)
+            if text:
+                s["events"].setdefault(d, {})["co"] = text
+                total += 1
+            elif e and "co" in e:
+                e.pop("co")
+    return total
+
+
+def own_events(stock):
+    """시장·업종 동반을 뺀, 이 종목만의 이벤트 날짜."""
+    return {d for d in detect_events(stock["bars"]) if not stock["events"].get(d, {}).get("co")}
+
+
 def fill_pin_titles(limit=50):
     pins = load_json(PINS_FILE, {})
     done = 0
@@ -768,6 +913,13 @@ def main():
         warn(f"시간이 부족해서 {skipped_hist}종목의 과거 시세는 다음 실행 때 이어서 받아요.")
     log("   일봉 갱신 끝")
 
+    # 2-2) 시장 전체 흐름 (코스피·코스닥 평균 등락)
+    try:
+        market = update_market(stocks, all_rows, latest)
+    except Exception as e:
+        warn(f"시장 흐름: {e}")
+        market = load_json(MARKET_FILE, {}).get("days", {})
+
     # 3) DART: 재무·배당·기업정보·공시
     if KEY_DART and time_up():
         warn("시간이 부족해서 DART 재무·공시는 다음 실행 때 받아요.")
@@ -800,7 +952,7 @@ def main():
             c = s.get("corp")
             if time_up():
                 break
-            if c and days_since(s.get("info_at")) >= INFO_REFRESH_DAYS:
+            if c and (days_since(s.get("info_at")) >= INFO_REFRESH_DAYS or "ind" not in (s.get("info") or {})):
                 try:
                     info = collect_company(c)
                     if info:
@@ -833,7 +985,12 @@ def main():
                 e["d"] = best_disclosure(discs, d, dates[i - 1] if i else d)
                 e["dc"] = 1
 
-    # 4) 뉴스: 연결한 날 이후, 최근 며칠 이벤트만
+    # 3-2) 시장·업종과 같이 움직인 날 표시
+    co = mark_co_moves(stocks, market)
+    log(f"🌊 시장·업종 동반 움직임으로 분류한 이벤트 {co}건")
+    meta["co_events"] = co
+
+    # 4) 뉴스: 연결한 날 이후, 최근 며칠 이벤트만 (시장·업종 동반 날은 제외)
     dropped = sum(drop_bad_old_articles(s) for s in stocks.values())
     if dropped:
         log(f"🧹 새 기준에 안 맞는 예전 기사 {dropped}건 지움")
@@ -844,7 +1001,7 @@ def main():
         log("📰 이벤트 날 뉴스 찾기")
         for s in stocks.values():
             dates = [b[0] for b in s["bars"]]
-            for d in sorted(detect_events(s["bars"])):
+            for d in sorted(own_events(s)):
                 e = s["events"].setdefault(d, {})
                 if int(e.get("nc") or 0) >= MATCH_VER or d < meta["news_since"] or days_since(d) > NEWS_LOOKBACK_DAYS:
                     continue
@@ -870,7 +1027,7 @@ def main():
 
         for s in stocks.values():
             pend = []
-            for d in sorted(detect_events(s["bars"])):
+            for d in sorted(own_events(s)):
                 e = s["events"].get(d, {})
                 if ver(e, "nb") >= MATCH_VER:                          # 새 규칙으로 이미 찾아봄
                     continue
