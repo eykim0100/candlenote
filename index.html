@@ -89,6 +89,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .seg{display:flex;gap:2px;background:var(--chip);border-radius:8px;padding:2px}
 .seg button{border:0;background:none;padding:4px 10px;border-radius:6px;font-size:12.5px;font-weight:500;color:var(--muted)}
 .seg button[aria-pressed="true"]{background:var(--surface);color:var(--fg);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.tools-r{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}
 .ma button{display:inline-flex;align-items:center;gap:5px}
 .ma i{width:10px;height:3px;border-radius:2px;display:inline-block}
 .chart-box{position:relative;height:440px}
@@ -247,6 +248,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
               <button data-d="130" aria-pressed="true">6개월</button>
               <button data-d="260">1년</button>
             </div>
+            <div class="tools-r">
             <div class="seg ma" id="ma">
               <button data-n="5" aria-pressed="true"><i style="background:var(--ma5)"></i>5</button>
               <button data-n="20" aria-pressed="true"><i style="background:var(--ma20)"></i>20</button>
@@ -254,6 +256,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
               <button data-n="120" aria-pressed="false"><i style="background:var(--ma120)"></i>120</button>
             </div>
             <div class="seg" id="cotog"><button aria-pressed="false" title="시장·업종이 다 같이 움직인 날 표시"><span class="dot co" style="vertical-align:middle;margin-right:5px"></span>동반 움직임</button></div>
+            </div>
           </div>
           <div class="chart-box"><div class="legend num" id="legend"></div><div id="chart"></div></div>
           <div class="hint"><span class="dot"></span>표시된 날은 갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 회색 점으로 보여요. 아무 캔들이나 눌러보세요.</div>
