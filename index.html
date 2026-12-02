@@ -253,9 +253,10 @@ dialog.dlg p{font-size:13px;margin:6px 0}
               <button data-n="60" aria-pressed="false"><i style="background:var(--ma60)"></i>60</button>
               <button data-n="120" aria-pressed="false"><i style="background:var(--ma120)"></i>120</button>
             </div>
+            <div class="seg" id="cotog"><button aria-pressed="false" title="시장·업종이 다 같이 움직인 날 표시"><span class="dot co" style="vertical-align:middle;margin-right:5px"></span>동반 움직임</button></div>
           </div>
           <div class="chart-box"><div class="legend num" id="legend"></div><div id="chart"></div></div>
-          <div class="hint"><span class="dot"></span>표시된 날은 갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. <span class="dot co"></span>회색은 시장·업종이 다 같이 움직인 날이에요. 아무 캔들이나 눌러보세요.</div>
+          <div class="hint"><span class="dot"></span>표시된 날은 갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 회색 점으로 보여요. 아무 캔들이나 눌러보세요.</div>
         </div>
         <div class="card detail" id="detail" aria-live="polite"></div>
       </div>
@@ -449,6 +450,7 @@ let cur=null;
 let sel = null, range = 130, finMode = 'y', termOpen = null, region = 'KR';
 let fav = (()=>{try{const v=JSON.parse(store.get('cn.fav')||'[]');return Array.isArray(v)?v:[]}catch(e){return []}})();
 const maOn = {5:true,20:true,60:false,120:false};
+let coOn = store.get('cn_co')==='1';
 
 // ---------- 직접 입력한 데이터 (GitHub 저장소의 data/*.json) ----------
 const REPO=(()=>{const m=location.hostname.match(/^([^.]+)\.github\.io$/);const seg=location.pathname.split('/').filter(Boolean)[0];return m&&seg?`${m[1]}/${seg}`:'eykim0100/candlenote'})();
@@ -609,7 +611,7 @@ function applyTheme(){
 }
 function setMarkers(){
   const acc=css('--accent'),fg=css('--fg'),mu=css('--muted');
-  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel).map(b=>({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:b.co&&!pinOf(cur,b)?mu:acc,shape:'circle',size:b.co&&!pinOf(cur,b)?.5:.7}));
+  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel&&(coOn||!b.co||pinOf(cur,b))).map(b=>({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:b.co&&!pinOf(cur,b)?mu:acc,shape:'circle',size:b.co&&!pinOf(cur,b)?.5:.7}));
   if(sel!=null){const b=cur.bars[sel];m.push({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:fg,shape:b.chg>=0?'arrowDown':'arrowUp',text:'선택',size:1.2});}
   m.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0);
   candle.setMarkers(m);
@@ -617,6 +619,8 @@ function setMarkers(){
 function setRange(d){range=d;const n=cur.bars.length;chart.timeScale().setVisibleLogicalRange({from:n-d,to:n+2});
   document.querySelectorAll('#range button').forEach(b=>b.setAttribute('aria-pressed',+b.dataset.d===d));}
 
+$('cotog').firstElementChild.setAttribute('aria-pressed',coOn);
+$('cotog').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;coOn=!coOn;store.set('cn_co',coOn?'1':'0');b.setAttribute('aria-pressed',coOn);if(cur&&cur.bars)setMarkers();});
 $('range').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setRange(+b.dataset.d)});
 $('ma').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const n=+b.dataset.n;maOn[n]=!maOn[n];b.setAttribute('aria-pressed',maOn[n]);maS[n].applyOptions({visible:maOn[n]})});
 
@@ -738,7 +742,7 @@ function renderEvents(){
   const ev=cur.bars.filter(b=>((b.event&&!b.co)||pinOf(cur,b))&&b.i>=from).reverse();
   const nco=cur.bars.filter(b=>b.event&&b.co&&!pinOf(cur,b)&&b.i>=from).length;
   $('evlist').innerHTML=(ev.length?ev.map(b=>`<button data-i="${b.i}" aria-current="${b.i===sel}"><span class="dt num">${dlabel(b.i,true)}${pinOf(cur,b)?' · 고른 기사':b.news?' · 뉴스':b.disc?' · 공시':''}</span><span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span></button>`).join(''):'<span class="fine">최근 1년 동안 이 종목만의 큰 움직임이 없었어요.</span>')
-    +(nco?`<span class="fine">시장·업종이 다 같이 움직인 ${nco}일은 목록에서 빼고 차트에 회색 점으로만 표시했어요.</span>`:'');
+    +(nco?`<span class="fine">시장·업종이 다 같이 움직인 ${nco}일은 목록에서 뺐어요. 차트 위 '동반 움직임'을 켜면 회색 점으로 보여요.</span>`:'');
 }
 $('evlist').addEventListener('click',e=>{const b=e.target.closest('button');if(b)select(+b.dataset.i,true)});
 
