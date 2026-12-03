@@ -501,7 +501,7 @@ def news_page(query, start, sort="date"):
     return r.json().get("items", [])
 
 
-MATCH_VER = 2   # 기사 고르는 규칙 버전. 올리면 이미 붙은 자동 기사를 새 규칙으로 다시 골라요
+MATCH_VER = 3   # 기사 고르는 규칙 버전. 올리면 이미 붙은 자동 기사를 새 규칙으로 다시 골라요
 UP_WORDS = ("급등", "상승", "강세", "신고가", "상한가", "폭등", "반등", "오름", "올라", "오른", "↑", "랠리",
             "껑충", "치솟", "훨훨", "뛰", "불기둥")
 DOWN_WORDS = ("급락", "하락", "약세", "신저가", "하한가", "폭락", "내림", "내려", "내린", "↓", "추락",
@@ -511,6 +511,28 @@ CAUSE_WORDS = ("특징주", "공시", "실적", "계약", "수주", "인수", "�
                "상장", "승인", "허가", "임상", "규제", "관세", "소송", "제재", "목표주가", "투자의견")
 PCT_RE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%\s*(?:대\s*)?(?:급등|급락|상승|하락|강세|약세|올|내|오른|내린|뛴|빠진|폭등|폭락)")
 MD_RE = re.compile(r"(\d{1,2})월\s*(\d{1,2})일")
+# "OO 주가, 8월 5일 장중 72,400원 3.43% 상승"처럼 주가만 알려주고 이유가 없는 자동 생성형 기사
+PRICE_ONLY_RE = re.compile(r"주가,?\s*\d{1,2}(월\s*\d{1,2})?일|장중\s*[\d,만]+원|[\d,]+원\s*[\d.]+%\s*(상승|하락)|주가\s*[-+]\d|\d{1,2}일\s*장중\s*\d+%대")
+REASON_RE = re.compile(r"(에|여파|속|기대감?|우려|소식|덕|탓|영향|부각|모멘텀)[\s,…·.]")
+# 종목명 뒤에 붙어도 같은 회사인 말(조사 등). 이 밖의 글자가 붙으면 다른 회사(GS→GS건설, LS→LS ELECTRIC)
+NAME_TAIL = ("은", "는", "이", "가", "을", "를", "의", "도", "와", "과", "에", "만", "로", "으로", "에서", "에도",
+             "까지", "보다", "주가", "그룹주", "주", "株", "그룹")
+
+
+def name_in(title, name):
+    """제목에 이 종목이 (다른 회사 이름의 앞부분이 아니라) 그대로 나오는지."""
+    i = title.find(name)
+    while i >= 0:
+        rest = title[i + len(name):]
+        before = title[i - 1] if i else " "
+        if not re.match(r"[가-힣A-Za-z0-9]", before):
+            if not rest or not re.match(r"[가-힣A-Za-z一-鿿]|\s+[A-Z]{3,}", rest):
+                return True
+            for tail in NAME_TAIL:
+                if rest.startswith(tail) and not re.match(r"[가-힣]", rest[len(tail):len(tail) + 1]):
+                    return True
+        i = title.find(name, i + 1)
+    return False
 
 
 def event_move(bars, i):
@@ -528,7 +550,7 @@ def score_item(it, name):
     except (TypeError, ValueError):
         return None
     title = clean(it.get("title"))
-    if name not in title:
+    if not name_in(title, name):
         return None
     url = it.get("originallink") or it.get("link")
     press, major = press_of(url)
@@ -566,11 +588,15 @@ def judge(cand, date_iso, prev_iso, move):
             return None
     dir_ok = (main > 0 and up) or (main < 0 and down)
     cause = any(w in title for w in CAUSE_WORDS)
+    reason = cause or bool(REASON_RE.search(title))
+    # 6) 주가만 알려주는 기사는 이유를 알 수 없어서 안 붙임
+    if PRICE_ONLY_RE.search(title) and not reason:
+        return None
     # 5) 방향이 맞거나 원인 단서(특징주·공시·실적 등)가 있어야 붙임
     if not (dir_ok or cause):
         return None
     # 3) 점수: 방향 일치 > 당일 기사 > 특징주 > 주요 언론사
-    return base + (3 if dir_ok else 0) + (2 if same_day else 0) + (2 if "특징주" in title else 0)
+    return base + (3 if dir_ok else 0) + (2 if same_day else 0) + (2 if "특징주" in title else 0) + (2 if reason else 0)
 
 
 def pick_for_event(cands, date_iso, prev_iso, move):
@@ -629,7 +655,7 @@ def drop_bad_old_articles(stock):
         except (KeyError, ValueError):
             continue
         base = (2 if press_of(n.get("u", ""))[1] else 0) + (1 if any(w in n.get("t", "") for w in NEWS_WORDS) else 0)
-        if judge((t, base, n), d, dates[i - 1] if i else d, event_move(bars, i)) is None:
+        if not name_in(n.get("t", ""), stock["name"]) or judge((t, base, n), d, dates[i - 1] if i else d, event_move(bars, i)) is None:
             e.pop("n", None)
             dropped += 1
     return dropped
