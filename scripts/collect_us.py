@@ -74,6 +74,13 @@ SIC_RANGES = [
     ((4810, 4899), "통신·미디어"), ((7810, 7819), "통신·미디어"), ((3500, 3569), "기계·산업재"), ((3600, 3629), "전기장비"),
     ((4000, 4799), "운송"), ((2800, 2829), "화학"), ((7000, 7099), "여행·숙박"),
 ]
+# SIC가 너무 넓거나 엉뚱한 종목은 직접 지정
+SECTOR_OVERRIDE = {
+    "AMAT": "반도체", "LRCX": "반도체", "KLAC": "반도체", "V": "카드·결제", "MA": "카드·결제", "PYPL": "카드·결제",
+    "AXP": "카드·결제", "UBER": "소프트웨어·인터넷", "ABNB": "소프트웨어·인터넷", "NFLX": "통신·미디어", "DIS": "통신·미디어",
+    "ACN": "소프트웨어·인터넷", "TMO": "의료기기", "NKE": "의류", "LULU": "의류", "PG": "생활용품",
+    "SPGI": "증권·자산운용", "ETN": "전기장비", "GEV": "전기장비", "MSTR": "소프트웨어·인터넷", "COIN": "증권·자산운용",
+}
 K.SECTOR_KW.update({   # 업종 이유 기사 검색어 (한국 기사 기준)
     "반도체": ("미국 반도체주", "반도체"), "소프트웨어·인터넷": ("미국 기술주", "기술주", "빅테크", "소프트웨어"),
     "컴퓨터·하드웨어": ("미국 기술주", "기술주", "빅테크"), "제약·바이오": ("미국 제약주", "제약", "바이오"),
@@ -200,7 +207,7 @@ def collect_fin(cik):
     oy, oq = _series(facts, ("OperatingIncomeLoss",))
     ny, nq = _series(facts, ("NetIncomeLoss",))
     if not ry and not ny:
-        return None, None
+        return None, {}
     year_ends = sorted({dt.date.fromisoformat(p[1]) for p in (ry or ny)})
     ylist = sorted(set(ry) | set(ny), key=lambda p: p[1])[-4:]
     qlist = sorted(set(rq) | set(nq), key=lambda p: p[1])[-4:]
@@ -347,7 +354,7 @@ def backfill_news_us(stock, names, pending):
 
 
 # ---------------------------------------------------------------- 동반 움직임 이유 (뉴욕증시 시황)
-K.WHY_SKIP = K.re.compile(r"중국|日 증시|일본 증시|유럽|야간선물|모닝|브리핑|\[AI|코스피|코스닥|국내 증시")
+K.WHY_SKIP = K.re.compile(r"중국|日 증시|일본 증시|유럽|야간선물|모닝|브리핑|\[AI|코스피|코스닥|국내 증시|韓|삼성|하이닉스|삼전|닉스")
 US_MARK = ("美", "미국", "뉴욕", "나스닥", "필라델피아", "S&P", "월가", "다우")
 US_MKT_WORDS = ("뉴욕증시", "뉴욕 증시", "나스닥", "S&P", "다우", "美 증시", "미국 증시", "미 증시", "월가")
 
@@ -389,6 +396,11 @@ def main():
         warn("FINNHUB_API_KEY가 없어서 주식 수는 SEC 값으로 대신해요 (일부 종목은 시가총액이 비어요).")
     DATA.mkdir(parents=True, exist_ok=True)
     meta = load_json(DATA / "_meta.json", {})
+    timing, t0 = {}, [time.monotonic()]
+
+    def lap(name):                     # 단계별 걸린 시간(초) → _meta.json에 남김 (느린 곳 찾기용)
+        timing[name] = round(time.monotonic() - t0[0])
+        t0[0] = time.monotonic()
     today = dt.date.today().isoformat()
 
     # 1) 지수·환율
@@ -446,7 +458,7 @@ def main():
             try:
                 filings, info = collect_filings(cik)
                 s["info"] = {**(s.get("info") or {}), **{k: v for k, v in info.items() if v}}
-                s["sector"] = sector_of_sic(info.get("sic")) or s.get("sector")
+                s["sector"] = SECTOR_OVERRIDE.get(tk) or sector_of_sic(info.get("sic")) or s.get("sector")
                 s["_filings"] = filings
             except Exception as e:
                 warn(f"{names[0]} SEC 공시: {e}")
@@ -476,6 +488,7 @@ def main():
         if n % 20 == 0:
             log(f"   [{n}/{len(UNIVERSE)}] 시세·공시")
     log(f"   {len(stocks)}종목 시세 갱신 끝")
+    lap("prices_sec")
 
     # 3) 이벤트 날 공시(8-K 등)
     for s in stocks.values():
@@ -496,6 +509,7 @@ def main():
     co = K.mark_co_moves(stocks, market)
     log(f"🌊 지수·업종 동반 움직임 {co}건")
     meta["co_events"] = co
+    lap("filings_co")
 
     # 5) 뉴스
     if K.NAVER_ID and K.NAVER_SECRET and not time_up():
@@ -518,6 +532,12 @@ def main():
                     e["nc"] = K.MATCH_VER
                 except Exception as err:
                     warn(f"{s['name']} 뉴스: {err}")
+        lap("news_recent")
+        try:      # 이유 기사는 호출이 적어서 과거 기사 채우기보다 먼저
+            meta["why_left"] = K.attach_reasons(stocks)
+        except Exception as err:
+            warn(f"이유 기사: {err}")
+        lap("reasons")
         todo = []
         for s in stocks.values():
             pend = [d for d in sorted(K.own_events(s))
@@ -539,10 +559,8 @@ def main():
                     warn(f"{s['name']} 과거 기사: {err}")
             log(f"   {done}종목 완료, 호출 {K.BACKFILL_CALLS}회")
         meta["backfill_left"] = len(todo) - done
-        try:
-            meta["why_left"] = K.attach_reasons(stocks)
-        except Exception as err:
-            warn(f"이유 기사: {err}")
+        meta["backfill_calls"] = K.BACKFILL_CALLS
+        lap("news_backfill")
 
     # 6) 저장
     index = []
@@ -558,7 +576,7 @@ def main():
                       "cap": round(last[4] * (s.get("shares") or 0)), "sector": s.get("sector")})
     index.sort(key=lambda x: -x["cap"])
     meta.update({"updated": latest, "generated_at": dt.datetime.now(K.KST).isoformat(timespec="minutes"),
-                 "count": len(index), "warnings": K.WARNINGS[-20:]})
+                 "count": len(index), "warnings": K.WARNINGS[-20:], "timing": timing})
     save_json(DATA / "_meta.json", meta)
     save_json(DATA / "index.json", {"updated": latest, "fx": fx, "stocks": index})
     log(f"✅ 해외 완료: {len(index)}종목, 경고 {len(K.WARNINGS)}건")

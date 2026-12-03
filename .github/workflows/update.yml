@@ -51,6 +51,8 @@ jobs:
           fi
 
   update_us:
+    needs: update      # 국내가 끝난 뒤 실행 (같은 네이버 키를 동시에 쓰면 호출이 밀려요)
+    if: always()       # 국내가 실패해도 해외는 실행
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
