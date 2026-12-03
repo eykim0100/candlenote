@@ -1,1 +1,1 @@
-{"news_since":"2026-12-02","co_events":1029,"backfill_left":46,"why_left":429,"updated":"2026-12-02","generated_at":"2026-12-03T11:14+09:00","count":104,"warnings":["엑슨모빌 SEC 재무: 'NoneType' object has no attribute 'get'"]}
+{"news_since":"2026-12-02","co_events":1120,"backfill_left":44,"why_left":0,"updated":"2026-12-02","generated_at":"2026-12-03T17:55+09:00","count":104,"warnings":[],"backfill_calls":829,"timing":{"prices_sec":23,"filings_co":0,"news_recent":0,"reasons":1492,"news_backfill":921}}
