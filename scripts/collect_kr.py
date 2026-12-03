@@ -558,7 +558,7 @@ def score_item(it, name):
     return t, score, {"t": title, "u": url, "p": press, "tm": t.strftime("%Y-%m-%d %H:%M")}
 
 
-def judge(cand, date_iso, prev_iso, move):
+def judge(cand, date_iso, prev_iso, move, md=None):
     """이벤트에 맞는 기사면 점수, 아니면 None.
     1) 방향이 반대인 기사 탈락  2) 전날 장 정리 기사 탈락  3) 당일·특징주 기사 우선
     4) 제목의 날짜·등락률이 실제와 다르면 탈락  5) 원인을 짐작할 단서가 없으면 탈락(확신 없으면 안 붙임)"""
@@ -580,7 +580,7 @@ def judge(cand, date_iso, prev_iso, move):
         return None
     # 4) 제목 속 날짜·등락률 맞춰보기
     m = MD_RE.search(title)
-    if m and (int(m.group(1)), int(m.group(2))) != (int(date_iso[5:7]), int(date_iso[8:10])):
+    if m and (int(m.group(1)), int(m.group(2))) not in (md or {(int(date_iso[5:7]), int(date_iso[8:10]))}):
         return None
     biggest = max(abs(chg), abs(gap), abs(chg - gap)) * 100
     for p in PCT_RE.findall(title):
@@ -599,10 +599,10 @@ def judge(cand, date_iso, prev_iso, move):
     return base + (3 if dir_ok else 0) + (2 if same_day else 0) + (2 if "특징주" in title else 0) + (2 if reason else 0)
 
 
-def pick_for_event(cands, date_iso, prev_iso, move):
+def pick_for_event(cands, date_iso, prev_iso, move, md=None):
     best = None
     for c in cands:
-        s = judge(c, date_iso, prev_iso, move)
+        s = judge(c, date_iso, prev_iso, move, md)
         if s is None:
             continue
         if best is None or s > best[0] or (s == best[0] and c[0] < best[1]):   # 같은 점수면 이른 기사
@@ -661,7 +661,7 @@ def drop_bad_old_articles(stock):
     return dropped
 
 
-def find_news(name, date_iso, prev_iso, move):
+def find_news(name, date_iso, prev_iso, move, md=None):
     """최근 이벤트 기사 1건: 날짜순 검색으로 (전 거래일 15:30, 당일 23:59] 기사를 모아 judge()로 고름."""
     start_t = dt.datetime.fromisoformat(prev_iso + "T15:30:00+09:00")
     cands = []
@@ -683,7 +683,7 @@ def find_news(name, date_iso, prev_iso, move):
             break
         if len(items) < 100:
             break
-    return pick_for_event(cands, date_iso, prev_iso, move)
+    return pick_for_event(cands, date_iso, prev_iso, move, md)
 
 
 # ---------------------------------------------------------------- 직접 고정한 기사: 제목 채우기
@@ -694,6 +694,7 @@ MARKET_FILE = DATA / "_market.json"
 MARKET_DAYS = 300          # 시장 흐름을 계산해 둘 최근 거래일 수
 MARKET_BUDGET = 10 * 60    # 한 번 실행에서 과거 시장 흐름 받기에 쓸 최대 시간(초)
 MKT_NAME = {"KOSPI": "코스피", "KOSDAQ": "코스닥"}
+FALLBACK_MKT = "KOSPI"     # 업종 이유 기사를 못 찾으면 대신 쓸 시장
 # DART 업종코드(한국표준산업분류) 앞 두 자리 → 화면에 쓸 업종 이름. 여러 업종이 섞인 도매(46)·지주회사(71)는 제외
 SECTOR_NAME = {
     "10": "식품", "11": "음료", "13": "섬유", "14": "의류", "20": "화학", "21": "제약·바이오", "70": "제약·바이오",
@@ -963,7 +964,7 @@ def attach_reasons(stocks):
                 if found is None and k.split("|")[1] not in MKT_NAME:
                     # 업종 기사가 없으면 같은 날 같은 방향의 시장 시황 기사로 대신 (업종이 시장 따라 움직인 경우가 많음)
                     d, _, kind, sign = k.split("|")
-                    mkey = f"{d}|KOSPI|{kind}|{sign}"
+                    mkey = f"{d}|{FALLBACK_MKT}|{kind}|{sign}"
                     if mkey not in why:
                         why[mkey] = find_reason(mkey) or {"none": 1, "v": WHY_VER}
                     found = why[mkey] if why[mkey] and not why[mkey].get("none") else None

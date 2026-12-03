@@ -272,7 +272,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
     <section id="p-info" hidden></section>
 
     <div id="toast" class="toast" role="status" hidden></div>
-    <p class="disclaimer">출처: 금융위원회 주식시세정보(공공데이터포털), 금융감독원 전자공시(DART), 네이버 뉴스 검색. 캔들노트의 모든 정보는 투자 참고용이며 투자 권유가 아닙니다. 투자 판단과 그 결과에 대한 책임은 투자자 본인에게 있습니다.</p>
+    <p class="disclaimer">출처: 금융위원회 주식시세정보(공공데이터포털), 금융감독원 전자공시(DART), 네이버 뉴스 검색. 해외: Yahoo Finance(시세·지수·환율), 미국 SEC EDGAR(재무·공시), Finnhub(주식 수). 캔들노트의 모든 정보는 투자 참고용이며 투자 권유가 아닙니다. 투자 판단과 그 결과에 대한 책임은 투자자 본인에게 있습니다.</p>
   </main>
 </div>
 
@@ -441,14 +441,14 @@ const px=(n,s=cur)=>isUS(s)?usd(n):won(n);
 const unit=(n,s=cur)=>n==null||!isFinite(n)?'-':isUS(s)?usd(n):won(n)+'원';
 const money=(v,s=cur)=>{if(v==null)return '-';if(!isUS(s))return jo(v);const a=Math.abs(v),sg=v<0?'-':'';return a>=1000?sg+'$'+(a/1000).toFixed(2)+'T':sg+'$'+a.toFixed(1)+'B'};
 const capF=(v,s=cur)=>isUS(s)?(v>=1e12?'$'+(v/1e12).toFixed(2)+'T':'$'+(v/1e9).toFixed(0)+'B'):cap(v);
-const FX=1420; // 예시 환율
+let FX=1420, FX_DATE=null; // 해외 데이터가 있으면 실제 환율로 바뀜
 const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 const alpha=(hex,a)=>{const h=hex.replace('#','');const n=parseInt(h.length===3?h.split('').map(c=>c+c).join(''):h,16);return `rgba(${n>>16&255},${n>>8&255},${n&255},${a})`};
 const L=()=>cur.bars.length-1;
 
 // ---------- state ----------
 const store={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}}};
-let STOCKS=SAMPLE.slice(), META=null, KR_REAL=false;
+let STOCKS=SAMPLE.slice(), META=null, KR_REAL=false, US_META=null, US_REAL=false;
 let cur=null;
 let sel = null, range = 130, finMode = 'y', termOpen = null, region = 'KR';
 let fav = (()=>{try{const v=JSON.parse(store.get('cn.fav')||'[]');return Array.isArray(v)?v:[]}catch(e){return []}})();
@@ -492,36 +492,40 @@ async function loadOverlays(){
   }));
 }
 const notesOf=s=>s.real?(OV.notes[s.code]||s.notesFile||null):s;
-const sectorOf=s=>s.real?((notesOf(s)||{}).sector||''):s.sector;
+const sectorOf=s=>s.real?((notesOf(s)||{}).sector||s.sec||''):s.sector;
 const pinOf=(s,b)=>s.real&&b&&OV.pins[s.code]?OV.pins[s.code][b.time]||null:null;
 const hostOf=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
 const canEdit=()=>editOn&&TOKEN&&cur&&cur.real;
 
 // ---------- 실제 데이터 불러오기 ----------
+async function loadList(path){
+  const r=await fetch(path,{cache:'no-cache'});
+  if(!r.ok)throw new Error(r.status);
+  const j=await r.json();
+  if(!j.stocks||!j.stocks.length)throw new Error('empty');
+  return j;
+}
 async function loadIndex(){
-  try{
-    const r=await fetch('data/kr/index.json',{cache:'no-cache'});
-    if(!r.ok)throw new Error(r.status);
-    const j=await r.json();
-    if(!j.stocks||!j.stocks.length)throw new Error('empty');
-    META=j;KR_REAL=true;
-    const kr=j.stocks.map(x=>({code:x.code,name:x.name,market:x.market,real:true,last:{close:x.close,chg:x.chg},cap:x.cap}));
-    STOCKS=[...kr,...SAMPLE.filter(isUS)];
-  }catch(e){STOCKS=SAMPLE.slice();KR_REAL=false;}
+  const [kr,us]=await Promise.all([loadList('data/kr/index.json').catch(()=>null),loadList('data/us/index.json').catch(()=>null)]);
+  const real=(j,r)=>j.stocks.map(x=>({code:x.code,name:x.name,market:x.market,region:r,real:true,sec:x.sector||'',last:{close:x.close,chg:x.chg},cap:x.cap}));
+  META=kr;KR_REAL=!!kr;US_META=us;US_REAL=!!us;
+  if(us&&us.fx&&us.fx.rate){FX=us.fx.rate;FX_DATE=us.fx.date;}
+  STOCKS=[...(kr?real(kr,'KR'):SAMPLE.filter(s=>!isUS(s))),...(us?real(us,'US'):SAMPLE.filter(isUS))];
 }
 async function ensure(s){
   if(s.bars||!s.real)return;
-  const r=await fetch(`data/kr/${s.code}.json`,{cache:'no-cache'});
+  const r=await fetch(`data/${isUS(s)?'us':'kr'}/${s.code}.json`,{cache:'no-cache'});
   if(!r.ok)throw new Error('데이터 파일을 불러오지 못했어요');
   const d=await r.json();
   s.bars=stats(d.bars.map(([time,open,high,low,close,volume])=>({time,open,high,low,close,volume})));
   const ev=d.events||{};
   s.bars.forEach(b=>{const e=ev[b.time];b.news=e&&e.n||null;b.disc=e&&e.d||null;b.nb=!!(e&&e.nb);b.co=e&&e.co||null;b.cw=e&&e.cw||null;});
   s.shares=d.shares||0; s.info=d.info||null; s.notesFile=d.notes||null;
-  const f=d.fin, T=v=>v==null?null:v/1e12;
+  const f=d.fin, T=v=>v==null?null:v/(isUS(s)?1e9:1e12);   // 국내 조 원, 해외 십억 달러
   s.fin2=f?{fs:f.fs,y:(f.y||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),q:(f.q||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),niYear:f.ni_year}:null;
   s.eps=f&&f.ni!=null&&s.shares?f.ni/s.shares:null;
   s.bps=f&&f.eq!=null&&s.shares?f.eq/s.shares:null;
+  if(d.sector)s.sec=d.sector;
   s.dps=d.div?d.div.dps:null; s.divYear=d.div?d.div.year:null;
   prep(s);
 }
@@ -538,22 +542,23 @@ function renderWatch(){
   $('q').placeholder=region==='US'?'종목명 또는 티커 검색 (예: 애플, AAPL)':'종목명 또는 코드 검색';
   const q=$('q').value.trim().toLowerCase();
   const inR=STOCKS.filter(s=>regionOf(s)===region);
-  const realList=region==='KR'&&KR_REAL;
+  const realList=region==='KR'?KR_REAL:US_REAL;
   let html;
   if(q){
     const r=inR.filter(s=>s.name.toLowerCase().includes(q)||s.code.toLowerCase().includes(q));
-    html=`<div class="group"><div class="label">검색 결과</div><ul class="watch">${r.length?r.map(item).join(''):`<li class="none">검색 결과가 없어요.${realList?' 지금은 시가총액 상위 100종목만 있어요.':''}</li>`}</ul></div>`;
+    html=`<div class="group"><div class="label">검색 결과</div><ul class="watch">${r.length?r.map(item).join(''):`<li class="none">검색 결과가 없어요.${realList?(region==='KR'?' 지금은 시가총액 상위 100종목만 있어요.':' 지금은 미국 대형주와 많이 찾는 종목 '+inR.length+'개만 있어요.'):''}</li>`}</ul></div>`;
   } else {
     const f=favIn(region), rest=inR.filter(s=>!isFav(s.code));
     html=`<div class="group"><div class="label">자주 보는 종목 · ${f.length}/${FAV_MAX}</div><ul class="watch">${f.length?f.map(item).join(''):'<li class="none">종목의 ☆를 누르면 여기에 모여요. 최대 10개까지예요.</li>'}</ul></div>`
-      +(rest.length?`<div class="group"><div class="label">${realList?'시가총액 상위 100':'전체 종목 (샘플)'}</div><ul class="watch">${rest.map(item).join('')}</ul></div>`:'');
+      +(rest.length?`<div class="group"><div class="label">${realList?(region==='KR'?'시가총액 상위 100':'미국 대형주 · 시가총액순'):'전체 종목 (샘플)'}</div><ul class="watch">${rest.map(item).join('')}</ul></div>`:'');
   }
   $('lists').innerHTML=html;
 }
 function renderBanner(){
   const us=region==='US';
   let h;
-  if(us) h=`<b>해외는 아직 샘플 데이터</b> · 시세·재무·기사 제목은 화면 확인용 예시예요. 미국 데이터는 국내 다음 단계에서 연결돼요. <b>투자 권유가 아니에요.</b>`;
+  if(us&&US_REAL) h=`<b>실제 데이터</b> · 미국 ${isoLabel(US_META.updated)} 현지 종가 기준이에요. 원화 환산은 ${FX_DATE?isoLabel(FX_DATE)+' ':''}환율 ${won(FX)}원으로 계산했어요. 기사는 한국어 기사에서 골라요. <b>투자 권유가 아니에요.</b>`;
+  else if(us) h=`<b>해외 샘플 데이터</b> · 시세·재무·기사 제목은 화면 확인용 예시예요. <b>투자 권유가 아니에요.</b>`;
   else if(KR_REAL) h=`<b>실제 데이터</b> · ${isoLabel(META.updated)} 종가 기준이에요. 시세는 다음 영업일 오후에 갱신돼요. <b>투자 권유가 아니에요.</b>`;
   else h=`<b>샘플 데이터</b> · 실제 데이터 파일이 아직 없어서 예시를 보여주고 있어요. 실제 시세가 아니에요. <b>투자 권유가 아니에요.</b>`;
   $('banner').innerHTML=h;
@@ -581,7 +586,7 @@ function renderHead(){
   const b=cur.bars[L()];
   $('head').innerHTML=`<div><div class="meta">${esc(cur.market)} · ${cur.code}${sectorOf(cur)?' · '+esc(sectorOf(cur)):''}</div><div class="title"><h1>${esc(cur.name)}</h1>${starBtn(cur)}</div></div>
   <div><div class="price num"><span class="big">${px(b.close)}</span><span class="chg ${cls(b.chg)}">${b.close-b.prev>0?'▲':b.close-b.prev<0?'▼':''} ${px(Math.abs(b.close-b.prev))} (${pct(b.chg)})</span></div>
-  <div class="asof">${dlabel(L())} ${isUS(cur)?'현지 ':''}종가 기준${isUS(cur)?` · 약 ${won(b.close*FX)}원 (예시 환율 ${won(FX)}원)`:''}</div></div>`;
+  <div class="asof">${dlabel(L())} ${isUS(cur)?'현지 ':''}종가 기준${isUS(cur)?` · 약 ${won(b.close*FX)}원 (${FX_DATE?'환율':'예시 환율'} ${won(FX)}원)`:''}</div></div>`;
 }
 
 // ---------- chart ----------
@@ -648,7 +653,7 @@ function searchUrl(i,q){
   const from=isUS(cur)?dsearch(i):dsearch(Math.max(0,i-1)), to=isUS(cur)?dnext(i):dsearch(i);
   return {from,to,url:`https://search.naver.com/search.naver?where=news&query=${encodeURIComponent(q)}&sort=0&pd=3&ds=${from}&de=${to}`};
 }
-function discHtml(d){return d?`<a class="tag disc" href="${esc(d.u)}" target="_blank" rel="noopener" title="DART 공시 원문 열기">공시 · ${esc(d.t)} ↗</a>`:''}
+function discHtml(d){return d?`<a class="tag disc" href="${esc(d.u)}" target="_blank" rel="noopener" title="${isUS(cur)?'SEC':'DART'} 공시 원문 열기">공시 · ${esc(d.t)} ↗</a>`:''}
 function renderDetail(){
   const b=cur.bars[sel];
   let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span class="pill ${b.chg>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>`:''}</div>
@@ -789,8 +794,9 @@ function finRowsOf(s){
   if(s.real){
     const rows=s.fin2?(finMode==='y'?s.fin2.y:s.fin2.q).slice():[];
     const est=((notesOf(s)||{}).est||{})[finMode];
+    const ed=isUS(s)?1e3:1e4;   // 입력 단위: 국내 억 원 → 조, 해외 백만 달러 → 십억 달러
     if(est&&est.l&&(est.r!=null||est.o!=null)&&!rows.some(x=>x.l===est.l))
-      rows.unshift({l:est.l,r:est.r!=null?est.r/1e4:null,o:est.o!=null?est.o/1e4:null,est:true});
+      rows.unshift({l:est.l,r:est.r!=null?est.r/ed:null,o:est.o!=null?est.o/ed:null,est:true});
     return rows;
   }
   if(finMode==='y'){
@@ -825,7 +831,7 @@ function aboutCard(s){
   if(n&&n.desc)body+=`<p>${esc(n.desc)}</p>`;
   if(n&&n.products&&n.products.length)body+=`<div class="chips">${n.products.map(p=>`<span>${esc(p)}</span>`).join('')}</div>`;
   if(info){
-    const rows=[['대표자',info.ceo],['설립일',info.est&&info.est.replace(/-/g,'.')],['영문명',info.eng],
+    const rows=[['대표자',info.ceo],['설립일',info.est&&info.est.replace(/-/g,'.')],['영문명',info.eng],['업종(SEC)',info.sicd],
       ['홈페이지',info.hm&&`<a href="${esc(info.hm)}" target="_blank" rel="noopener">${esc(info.hm.replace(/^https?:\/\//,''))} ↗</a>`]].filter(r=>r[1]);
     if(rows.length)body+=`<dl class="metrics num" style="margin-top:4px">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd style="font-weight:500">${k==='홈페이지'?v:esc(v)}</dd></div>`).join('')}</dl>`;
   }
@@ -852,7 +858,7 @@ function infoForm(s){
     <label class="field">기업 설명<textarea id="f-desc" placeholder="어떤 사업을 하는 회사인지 2~3문장">${v(n.desc)}</textarea></label>
     <label class="field">주요 제품 (쉼표로 구분)<input id="f-products" value="${v((n.products||[]).join(', '))}" placeholder="예: DRAM, NAND, HBM"></label>
     <label class="field">매출 구성 (한 줄에 하나, 이름 뒤에 %)<textarea id="f-seg" placeholder="DX(모바일·가전) 55&#10;DS(반도체) 38&#10;디스플레이 등 7">${v((n.seg||[]).map(g=>g[0]+' '+g[1]).join('\n'))}</textarea></label>
-    <h3>증권사 예상 실적 (단위: 억 원)</h3>
+    <h3>증권사 예상 실적 (단위: ${isUS(s)?'백만 달러':'억 원'})</h3>
     <div class="grid2">
       <label class="field">연간 기준<input id="f-ey-l" value="${v(est.y?est.y.l:lastY)}"></label>
       <label class="field">예상 매출<input id="f-ey-r" inputmode="decimal" value="${v(est.y&&est.y.r)}"></label>
@@ -903,12 +909,12 @@ function renderInfo(){
   const hi=Math.max(...yr.map(x=>x.high)),lo=Math.min(...yr.map(x=>x.low));
   const per=ratio(b.close,s.eps,1), pbr=ratio(b.close,s.bps,2);
   const finNote=s.real
-    ?`최신순으로 최근 ${finMode==='y'?'4년':'4분기'} 실적이에요. 4분기는 연간 실적에서 1~3분기를 빼서 계산했어요. 영업익 옆 %는 영업이익률이에요.${((notesOf(s)||{}).est||{})[finMode]?` '예상'은 직접 입력한 값이에요${notesOf(s).est.src?' (출처: '+esc(notesOf(s).est.src)+')':''}. 실제 실적이 나오면 자동으로 숨겨져요.`:''}`
+    ?`최신순으로 최근 ${finMode==='y'?'4년':'4분기'} 실적이에요.${isUS(s)?' 연도·분기는 그 회사의 회계연도 기준이에요(예: 회계연도가 1월에 끝나면 2026년 1월에 끝난 해가 2026).':''} 4분기는 연간 실적에서 1~3분기를 빼서 계산했어요. 영업익 옆 %는 영업이익률이에요.${((notesOf(s)||{}).est||{})[finMode]?` '예상'은 직접 입력한 값이에요${notesOf(s).est.src?' (출처: '+esc(notesOf(s).est.src)+')':''}. 실제 실적이 나오면 자동으로 숨겨져요.`:''}`
     :`최신순으로 예상 1개 + 실적 4개를 보여줘요. ${finMode==='q'?'맨 위 예상치는 증권사 전망 평균(컨센서스) 예시예요.':'2026 예상은 1~3분기 실적에 4분기 예상치를 더한 값이에요.'} 영업익 옆 %는 영업이익률(영업이익 ÷ 매출)이에요.`;
   const finTitle=s.real?`연결 기준이 없으면 별도 기준`:'연결 기준, 예시 수치';
-  const finTitle2=s.real?(s.fin2&&s.fin2.fs==='OFS'?'별도 기준, DART 공시':'연결 기준, DART 공시'):finTitle;
+  const finTitle2=s.real?(isUS(s)?'SEC 공시(10-K·10-Q)':s.fin2&&s.fin2.fs==='OFS'?'별도 기준, DART 공시':'연결 기준, DART 공시'):finTitle;
   const metricNote=s.real
-    ?`PER·PBR은 ${dlabel(L())} 종가를 기준으로, ${s.fin2&&s.fin2.niYear?s.fin2.niYear+'년 ':''}연간 순이익과 최근 자본총계를 상장주식수로 나눈 간이 계산이에요. 증권사 수치와 조금 다를 수 있어요.${s.divYear?` 배당은 ${s.divYear}년 결산 기준이에요.`:''}`
+    ?`PER·PBR은 ${dlabel(L())} 종가를 기준으로, ${s.fin2&&s.fin2.niYear?s.fin2.niYear+(isUS(s)?' 회계연도 ':'년 '):''}연간 순이익과 최근 자본총계를 ${isUS(s)?'발행':'상장'}주식수로 나눈 간이 계산이에요. 증권사 수치와 조금 다를 수 있어요.${s.divYear?` 배당은 ${s.divYear}년 결산 기준이에요.`:''}`
     :`영어 지표 옆 ? 를 누르면 뜻을 볼 수 있어요. PER·PBR·배당수익률은 ${dlabel(L())} 종가와 최근 연간 EPS·BPS·배당으로 계산했어요. 샘플이라 예시 수치예요.`;
   $('p-info').innerHTML=(canEdit()?'<div class="editbar"><button class="btn ghost" id="f-open">✎ 정보 편집</button></div>':'')+`<div class="info">
     <div style="display:flex;flex-direction:column;gap:16px;min-width:0">

@@ -44,6 +44,43 @@ jobs:
             echo "바뀐 데이터가 없어요."
           else
             git commit -m "데이터 갱신 $(TZ=Asia/Seoul date +%F)"
-            git pull --rebase origin main   # 그사이 화면에서 저장한 편집 내용과 합치기
-            git push
+            for i in 1 2 3 4 5; do   # 국내·해외 저장이 겹치면 합쳐서 다시 시도
+              git pull --rebase origin main && git push && break
+              sleep $((i * 10))
+            done
+          fi
+
+  update_us:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 준비
+        run: pip install -r requirements.txt
+
+      - name: 해외 데이터 수집
+        env:
+          FINNHUB_API_KEY: ${{ secrets.FINNHUB_API_KEY }}
+          NAVER_CLIENT_ID: ${{ secrets.NAVER_CLIENT_ID }}
+          NAVER_CLIENT_SECRET: ${{ secrets.NAVER_CLIENT_SECRET }}
+        run: python scripts/collect_us.py
+
+      - name: 결과 저장
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/us
+          if git diff --cached --quiet; then
+            echo "바뀐 데이터가 없어요."
+          else
+            git commit -m "해외 데이터 갱신 $(TZ=Asia/Seoul date +%F)"
+            for i in 1 2 3 4 5; do
+              git pull --rebase origin main && git push && break
+              sleep $((i * 10))
+            done
           fi
