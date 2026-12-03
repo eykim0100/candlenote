@@ -511,7 +511,10 @@ def main():
     meta["co_events"] = co
     lap("filings_co")
 
-    # 5) 뉴스
+    # 5) 뉴스 — 먼저 다른 회사가 주인공인 예전 기사 지우기
+    dropped = sum(K.drop_other_company(s, list(NAMES[s["code"]])) for s in stocks.values() if s["code"] in NAMES)
+    if dropped:
+        log(f"🧹 다른 회사 기사 {dropped}건 지움")
     if K.NAVER_ID and K.NAVER_SECRET and not time_up():
         log("📰 이벤트 날 뉴스 찾기")
         for s in stocks.values():

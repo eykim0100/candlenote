@@ -535,6 +535,58 @@ def name_in(title, name):
     return False
 
 
+# 제목 맨 앞 "OO," 가 다른 회사면(예: "두산, 젠슨황 엔비디아 복귀 소식에…16% 급등") 그 회사 기사.
+# 이 종목 이름 뒤에 바로 주가 움직임이 붙어 있을 때만("…SK하이닉스도 4.8%↑") 이 종목 기사로 봄.
+SUBJ_RE = re.compile(r"^(?:\s*[\[(【<][^\])】>]*[\])】>])*\s*([^,，…⋯'\"‘’“”\[]+?)\s*[,，]")
+GENERIC_SUBJ_RE = re.compile(r"\s|증시|코스피|코스닥|나스닥|다우|S&P|지수|주$|株|증권가|업앤다운|외국인|外人|기관|개인|^美$|^中$|^반도체$|관련")
+BROKER_RE = re.compile(r"증권|證|투자$|리서치|UBS|베어드|모건|골드만|씨티|JP|BofA|노무라|제프리스|번스타인")
+MOVE_RE = re.compile(r"급등|급락|상승|하락|강세|약세|껑충|뚝|↑|↓|폭등|폭락|신고가|최고가|최고치|반등|상한가|하한가|\d%|활짝|추락|올라|내려|떨어|치솟|날았|미끄러|주춤|랠리|질주|훨훨|털썩|폭발|동반")
+TARGET_RE = re.compile(r"목표|투자의견|상향|하향|언더퍼폼|아웃퍼폼|매수|중립|매도")
+OTHER_CAUSE_RE = re.compile(r"(에|에도|와|과|의|로|으로|을|를)(\s|…|$|['\"’”])|소식|효과|여파|영향|동행|협업|협력|계약|공급|수주|참여|부각|손잡|덕|탓|제치")
+
+
+def about_this(title, names):
+    """제목이 다른 회사(주어) 이야기에 이 종목이 곁들여 나온 것이면 False."""
+    m = SUBJ_RE.match(title)
+    if not m:
+        return True
+    subj = m.group(1).strip()
+    if any(n in subj for n in names) or len(subj) > 15:
+        return True
+    generic, broker = bool(GENERIC_SUBJ_RE.search(subj)), bool(BROKER_RE.search(subj))
+    rest_all = title[m.end():]
+    # 시장·업종이 주어인 기사("반도체주, 앤트로픽 훈풍에 급등…SK하이닉스·마이크론")나
+    # "로봇 부품의 강자, 로보티즈" 처럼 바로 이 종목이 이어지면 이 종목 기사로 봄
+    if generic and (MOVE_RE.search(rest_all) or any(rest_all.lstrip().startswith(n) for n in names)):
+        return True
+    for n in names:
+        i = rest_all.find(n)
+        while i >= 0:
+            seg = re.split(r"…|⋯|\.\.|\[|\(", rest_all[i + len(n):])[0][:22]
+            if re.match(r"(은|는|이|가|도)?\s*[,，]", seg):            # "…메타, '어닝서프'에 폭등"
+                return True
+            if broker and TARGET_RE.search(seg):                           # "하나증권, 키움증권 목표가 하향"
+                return True
+            if MOVE_RE.search(seg) and (generic or not OTHER_CAUSE_RE.search(seg)):
+                return True
+            i = rest_all.find(n, i + 1)
+    return False
+
+
+def drop_other_company(stock, names=None):
+    """다른 회사가 주인공인 기사를 지움 (API 호출 없음). 지운 개수 반환."""
+    names = names or [stock["name"]]
+    dropped = 0
+    for e in stock.get("events", {}).values():
+        n = e.get("n")
+        if n and not about_this(n.get("t", ""), names):
+            e.pop("n", None)
+            e.pop("nb", None)          # 다음 실행 때 새 규칙으로 맞는 기사를 다시 찾아봄
+            e.pop("nc", None)
+            dropped += 1
+    return dropped
+
+
 def event_move(bars, i):
     """(등락률, 시가 갭) — 이벤트 날 주가가 어느 쪽으로 얼마나 움직였는지."""
     prev = bars[i - 1][4] if i else bars[i][1]
@@ -550,7 +602,7 @@ def score_item(it, name):
     except (TypeError, ValueError):
         return None
     title = clean(it.get("title"))
-    if not name_in(title, name):
+    if not name_in(title, name) or not about_this(title, [name]):
         return None
     url = it.get("originallink") or it.get("link")
     press, major = press_of(url)
@@ -1175,7 +1227,7 @@ def main():
     meta["co_events"] = co
 
     # 4) 뉴스: 연결한 날 이후, 최근 며칠 이벤트만 (시장·업종 동반 날은 제외)
-    dropped = sum(drop_bad_old_articles(s) for s in stocks.values())
+    dropped = sum(drop_bad_old_articles(s) + drop_other_company(s) for s in stocks.values())
     if dropped:
         log(f"🧹 새 기준에 안 맞는 예전 기사 {dropped}건 지움")
 
