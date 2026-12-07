@@ -553,9 +553,9 @@ async function ensure(s){
     s.perWhy=`상장(분할) 후 공시된 분기 실적이 ${q4.length}개뿐이라 4개 분기 합계를 낼 수 없어요. 그래서 ${q4.length}개 분기 합계 × 4/${q4.length}로 계산했어요.`;
   }else{
     ni=f.ni; s.niBasis=ni!=null?yLab:null;
-    const why=!q4.length?'분기 실적 공시가 없어서':!hasN?'공시 자료에 분기 순이익 항목이 비어 있어서':'분기 실적이 이어지지 않아서';
-    s.perWhy=ni!=null?`${why} 최근 4개 분기 합계 대신 ${yLab} 순이익으로 계산했어요.`
-      :`${why.replace(/서$/,'고')} 연간 순이익도 없어 PER·EPS를 계산하지 못했어요.`;
+    const [w1,w2]=!q4.length?['분기 실적 공시가 없어서','분기 실적 공시가 없고']:!hasN?['공시 자료에 분기 순이익 항목이 비어 있어서','공시 자료에 분기 순이익 항목이 비어 있고']:['분기 실적이 이어지지 않아서','분기 실적이 이어지지 않고'];
+    s.perWhy=ni!=null?`${w1} 최근 4개 분기 합계 대신 ${yLab} 순이익으로 계산했어요.`
+      :`${w2} 연간 순이익도 없어서 PER·EPS를 계산하지 못했어요.`;
   }
   s.eps=ni!=null&&s.shares?ni/s.shares:null;
   s.bps=f&&f.eq!=null&&s.shares?f.eq/s.shares:null;
