@@ -111,6 +111,10 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .ohlc div{display:flex;justify-content:space-between;gap:8px;font-size:13px}
 .ohlc dt{color:var(--muted)} .ohlc dd{margin:0;font-weight:500}
 .news{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.news .ref{border:1px solid var(--line);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.news .ref-t{font-size:13px;color:var(--muted);text-decoration:none;line-height:1.45}
+.news .ref-t:hover{text-decoration:underline}
+.news .ref-note{margin:0;font-size:14px;font-weight:600}
 .news .src{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:12px;color:var(--muted)}
 .tag{font-size:11px;font-weight:600;padding:2px 7px;border-radius:5px;background:var(--accent-soft);color:var(--accent)}
 .tag.disc{background:var(--chip);color:var(--fg)}
@@ -682,6 +686,20 @@ function renderDetail(){
         <a class="go" href="${esc(pin.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">같은 날 다른 기사 보기 ↗</a></p>
       </div>`;
+    } else if(b.news&&!b.co&&b.news.g==='r'){
+      // 참고 기사: 그날 이 종목 기사지만 움직인 이유는 확인되지 않음 → 한 단계 약하게, 검색을 앞에
+      const n=b.news;
+      html+=`<div class="news">
+        <div class="label">이날의 뉴스</div>
+        <p class="ref-note">원인을 설명하는 기사는 찾지 못했어요.</p>
+        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>`:''}
+        <a class="go" href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a>
+        <div class="ref">
+          <div class="src"><span class="tag">참고 기사</span><span>${esc(n.p)} · ${esc(n.tm.slice(5).replace('-','.'))}</span></div>
+          <a class="ref-t" href="${esc(n.u)}" target="_blank" rel="noopener">${esc(n.t)} ↗</a>
+        </div>
+        <p class="fine">참고 기사는 그날 이 종목을 다뤘지만 주가가 왜 움직였는지는 말하지 않는 기사예요.</p>
+      </div>`;
     } else if(b.news&&!b.co){
       const n=b.news;
       html+=`<div class="news">
@@ -765,7 +783,7 @@ function renderEvents(){
   let yr=cur.bars[L()].time.slice(0,4);
   $('evlist').innerHTML=ev.length?ev.map(b=>{
     const y=b.time.slice(0,4),sep=y!==yr?`<span class="ev-yr num">${y}</span>`:'';yr=y;
-    const tag=pinOf(cur,b)?' · 고른 기사':b.news?' · 뉴스':b.disc?' · 공시':'';
+    const tag=pinOf(cur,b)?' · 고른 기사':b.news&&b.news.g!=='r'?' · 뉴스':b.disc?' · 공시':b.news?' · 참고':'';
     const gapK=b.kind==='갭상승'||b.kind==='갭하락';
     // 갭 이벤트는 갭 크기를 크게, 그날 종가 등락은 아래 작게 (이름표와 숫자 방향이 어긋나 보이지 않게)
     const main=gapK?`<span class="k ${cls(b.gap)}">${b.kind} ${pct(b.gap,1)}</span><span class="sub num">종가 <span class="${cls(b.chg)}">${pct(b.chg,1)}</span></span>`

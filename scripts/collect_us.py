@@ -348,7 +348,8 @@ def backfill_news_us(stock, names, pending):
         if found:
             e["n"] = found
         else:
-            e.pop("n", None)
+            if (e.get("n") or {}).get("g") != "r":   # 다시 찾아도 없으면 참고 기사는 그대로 둠
+                e.pop("n", None)
         e["nb"] = K.MATCH_VER
     return True
 
@@ -531,7 +532,8 @@ def main():
                     if found:
                         e["n"] = found
                     else:
-                        e.pop("n", None)
+                        if (e.get("n") or {}).get("g") != "r":   # 다시 찾아도 없으면 참고 기사는 그대로 둠
+                            e.pop("n", None)
                     e["nc"] = K.MATCH_VER
                 except Exception as err:
                     warn(f"{s['name']} 뉴스: {err}")

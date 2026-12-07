@@ -503,7 +503,7 @@ def news_page(query, start, sort="date"):
 
 MATCH_VER = 3   # 기사 고르는 규칙 버전. 올리면 이미 붙은 자동 기사를 새 규칙으로 다시 골라요
 UP_WORDS = ("급등", "상승", "강세", "신고가", "상한가", "폭등", "반등", "오름", "올라", "오른", "↑", "랠리",
-            "껑충", "치솟", "훨훨", "뛰", "불기둥")
+            "껑충", "치솟", "훨훨", "뛰", "불기둥", "달리", "달린", "질주")
 DOWN_WORDS = ("급락", "하락", "약세", "신저가", "하한가", "폭락", "내림", "내려", "내린", "↓", "추락",
               "털썩", "뚝", "미끄러", "곤두박질", "파란불", "주저앉")
 RECAP_WORDS = ("마감", "종합", "핫스탁", "핫종목", "시황", "장마감", "폐장")
@@ -513,10 +513,32 @@ PCT_RE = re.compile(r"(\d{1,3}(?:\.\d+)?)\s*%\s*(?:대\s*)?(?:급등|급락|상�
 MD_RE = re.compile(r"(\d{1,2})월\s*(\d{1,2})일")
 # "OO 주가, 8월 5일 장중 72,400원 3.43% 상승"처럼 주가만 알려주고 이유가 없는 자동 생성형 기사
 PRICE_ONLY_RE = re.compile(r"주가,?\s*\d{1,2}(월\s*\d{1,2})?일|장중\s*[\d,만]+원|[\d,]+원\s*[\d.]+%\s*(상승|하락)|주가\s*[-+]\d|\d{1,2}일\s*장중\s*\d+%대")
-REASON_RE = re.compile(r"(에|여파|속|기대감?|우려|소식|덕|탓|영향|부각|모멘텀)[\s,…·.]")
+REASON_RE = re.compile(r"((?<!만)에|에도|여파|속|기대감?|우려|소식|덕|탓|영향|부각|모멘텀)([\s,…·.⋯'\"’”\]]|$)")
+# 원인으로 치지 않는 표시("특징주"는 '오늘 많이 움직인 종목'이라는 말일 뿐)
+NOT_CAUSE = ("특징주",)
+# 장 초반·프리마켓 주가만 말하는 기사 ("삼성전자, 프리마켓 3%대 약세…")
+EARLY_PRICE_RE = re.compile(r"(프리마켓|장\s?초반|개장\s?전|개장\s?직후|시간외|장중|장\s?마감)[^…⋯]{0,12}?\d")
+# 이 종목에 나쁜/좋은 일이라는 말. 오른 날 나쁜 말(또는 반대)만 있고 이 종목 방향 말이 없으면 원인 기사가 아님
+NEG_WORDS = ("비상", "우려", "악재", "쇼크", "경고", "리스크", "부진", "타격", "직격탄", "먹구름", "위기", "적자", "손실")
+POS_WORDS = ("호재", "수혜", "훈풍", "호실적", "기대", "최대 실적", "흑자")
 # 종목명 뒤에 붙어도 같은 회사인 말(조사 등). 이 밖의 글자가 붙으면 다른 회사(GS→GS건설, LS→LS ELECTRIC)
 NAME_TAIL = ("은", "는", "이", "가", "을", "를", "의", "도", "와", "과", "에", "만", "로", "으로", "에서", "에도",
              "까지", "보다", "주가", "그룹주", "주", "株", "그룹")
+
+
+def name_positions(title, name):
+    """제목에서 이 종목 이름이 (다른 회사 이름의 일부가 아니라) 그대로 나온 위치들."""
+    out = []
+    i = title.find(name)
+    while i >= 0:
+        rest = title[i + len(name):]
+        before = title[i - 1] if i else " "
+        if not re.match(r"[가-힣A-Za-z0-9]", before):
+            if not rest or not re.match(r"[가-힣A-Za-z一-鿿]|\s+[A-Z]{3,}", rest) or any(
+                    rest.startswith(t) and not re.match(r"[가-힣]", rest[len(t):len(t) + 1]) for t in NAME_TAIL):
+                out.append(i)
+        i = title.find(name, i + 1)
+    return out
 
 
 def name_in(title, name):
@@ -574,16 +596,33 @@ def about_this(title, names):
 
 
 def drop_other_company(stock, names=None):
-    """다른 회사가 주인공인 기사를 지움 (API 호출 없음). 지운 개수 반환."""
+    """붙어 있는 기사를 지금 규칙으로 다시 분류 (API 호출 없음). 지운 개수 반환.
+    다른 회사가 주인공이거나 이 종목 움직임과 반대 이야기면 지우고 다음 실행 때 다시 찾음.
+    원인을 설명하지 못하는 기사는 '참고 기사'(g='r')로 표시."""
     names = names or [stock["name"]]
+    bars = stock.get("bars") or []
+    idx = {b[0]: i for i, b in enumerate(bars)}
     dropped = 0
-    for e in stock.get("events", {}).values():
+    for d, e in stock.get("events", {}).items():
         n = e.get("n")
-        if n and not about_this(n.get("t", ""), names):
+        if not n:
+            continue
+        g = "c"
+        if not about_this(n.get("t", ""), names):
+            g = None
+        elif d in idx:
+            chg, gap = event_move(bars, idx[d])
+            g, _ = grade_title(n.get("t", ""), names, chg if abs(chg) >= abs(gap) else gap)
+        if g is None:
             e.pop("n", None)
             e.pop("nb", None)          # 다음 실행 때 새 규칙으로 맞는 기사를 다시 찾아봄
             e.pop("nc", None)
             dropped += 1
+        else:
+            if g == "r" and n.get("g") != "r":
+                e.pop("nb", None)      # 처음 참고 기사로 내려간 날은 원인 기사가 있는지 한 번 더 찾아봄
+                e.pop("nc", None)
+            e["n"] = saved(n, g)
     return dropped
 
 
@@ -607,13 +646,45 @@ def score_item(it, name):
     url = it.get("originallink") or it.get("link")
     press, major = press_of(url)
     score = (2 if major else 0) + (1 if any(w in title for w in NEWS_WORDS) else 0)
-    return t, score, {"t": title, "u": url, "p": press, "tm": t.strftime("%Y-%m-%d %H:%M")}
+    return t, score, {"t": title, "u": url, "p": press, "tm": t.strftime("%Y-%m-%d %H:%M"), "_nm": name}
 
 
-def judge(cand, date_iso, prev_iso, move, md=None):
-    """이벤트에 맞는 기사면 점수, 아니면 None.
-    1) 방향이 반대인 기사 탈락  2) 전날 장 정리 기사 탈락  3) 당일·특징주 기사 우선
-    4) 제목의 날짜·등락률이 실제와 다르면 탈락  5) 원인을 짐작할 단서가 없으면 탈락(확신 없으면 안 붙임)"""
+def grade_title(title, names, main):
+    """기사 제목이 이 종목의 움직임 원인을 설명하는지: ('c' 원인 기사 | 'r' 참고 기사 | None 안 붙임, 방향 일치)
+    - 방향은 이 종목 이름 뒤쪽에서 봄 ("메모리값 급등에 애플도 '비상'"의 급등은 메모리값 이야기)
+    - "특징주", 장 초반·프리마켓 주가만 말하는 기사는 원인으로 안 침"""
+    hits = [(i, len(n)) for n in names if n for i in name_positions(title, n)]
+    pos, nm_len = min(hits) if hits else (-1, 0)
+    before, after = (title[:pos], title[pos + nm_len:]) if pos >= 0 else ("", title)
+    up_a, down_a = any(w in after for w in UP_WORDS), any(w in after for w in DOWN_WORDS)
+    up_b, down_b = any(w in before for w in UP_WORDS), any(w in before for w in DOWN_WORDS)
+    # 방향이 반대인 기사 탈락 (이름 뒤 방향 말 기준. 둘 다 있으면 '급등 후 급락' 같은 경우라 통과)
+    if (main > 0 and down_a and not up_a) or (main < 0 and up_a and not down_a):
+        return None, False
+    # 이름 뒤에 방향 말이 없으면, 이름 앞의 방향 말은 다른 대상(업종·원자재 등) 이야기일 수 있음
+    if up_a or down_a:
+        dir_ok = (main > 0 and up_a) or (main < 0 and down_a)
+    else:
+        dir_ok = pos <= 0 and ((main > 0 and up_b) or (main < 0 and down_b))
+    # 이 종목 이름 뒤에 반대 분위기 말만 있으면("…애플도 '비상'") 이 종목 움직임을 설명하지 않음
+    bad_mood = any(w in after for w in (NEG_WORDS if main > 0 else POS_WORDS))
+    good_mood = any(w in title for w in (POS_WORDS if main > 0 else NEG_WORDS))
+    if bad_mood and not any(w in after for w in (POS_WORDS if main > 0 else NEG_WORDS)) and not dir_ok:
+        return None, False                       # 오른 날 악재 기사처럼 반대 이야기
+    cause = any(w in title for w in CAUSE_WORDS if w not in NOT_CAUSE)
+    reason = cause or bool(REASON_RE.search(title)) or good_mood
+    price_only = bool(PRICE_ONLY_RE.search(title) or EARLY_PRICE_RE.search(title))
+    if reason and (dir_ok or cause) and not (price_only and not cause and not REASON_RE.search(title)):
+        return "c", dir_ok
+    if dir_ok or reason or "특징주" in title or (main > 0 and up_b) or (main < 0 and down_b):
+        return "r", dir_ok
+    return None, False
+
+
+def judge2(cand, date_iso, prev_iso, move, md=None, names=None):
+    """이벤트에 맞는 기사면 (점수, 등급), 아니면 None. 등급 'c' 원인 기사, 'r' 참고 기사.
+    1) 방향이 반대인 기사 탈락  2) 전날 장 정리 기사 탈락  3) 원인 기사 > 방향 일치 > 당일 > 특징주
+    4) 제목의 날짜·등락률이 실제와 다르면 탈락  5) 원인을 짐작할 단서가 없으면 참고 기사로만"""
     t, base, info = cand
     title = info["t"]
     start_t = dt.datetime.fromisoformat(prev_iso + "T15:30:00+09:00")
@@ -622,9 +693,9 @@ def judge(cand, date_iso, prev_iso, move, md=None):
         return None
     chg, gap = move
     main = chg if abs(chg) >= abs(gap) else gap
-    up, down = any(w in title for w in UP_WORDS), any(w in title for w in DOWN_WORDS)
-    # 1) 방향 확인 (둘 다 있으면 '급등 후 급락' 같은 경우라 통과)
-    if (main > 0 and down and not up) or (main < 0 and up and not down):
+    names = names or ([info["_nm"]] if info.get("_nm") else [])
+    g, dir_ok = grade_title(title, names, main)
+    if g is None:
         return None
     same_day = t.date().isoformat() == date_iso
     # 2) 전날(이벤트 전) 나온 장 정리 기사는 전날 이야기
@@ -638,28 +709,35 @@ def judge(cand, date_iso, prev_iso, move, md=None):
     for p in PCT_RE.findall(title):
         if float(p) > biggest + 2.5:          # 실제보다 훨씬 큰 움직임을 말하면 다른 날 기사
             return None
-    dir_ok = (main > 0 and up) or (main < 0 and down)
-    cause = any(w in title for w in CAUSE_WORDS)
-    reason = cause or bool(REASON_RE.search(title))
-    # 6) 주가만 알려주는 기사는 이유를 알 수 없어서 안 붙임
-    if PRICE_ONLY_RE.search(title) and not reason:
-        return None
-    # 5) 방향이 맞거나 원인 단서(특징주·공시·실적 등)가 있어야 붙임
-    if not (dir_ok or cause):
-        return None
-    # 3) 점수: 방향 일치 > 당일 기사 > 특징주 > 주요 언론사
-    return base + (3 if dir_ok else 0) + (2 if same_day else 0) + (2 if "특징주" in title else 0) + (2 if reason else 0)
+    score = (base + (6 if g == "c" else 0) + (3 if dir_ok else 0) + (2 if same_day else 0)
+             + (1 if "특징주" in title else 0))
+    return score, g
+
+
+def judge(cand, date_iso, prev_iso, move, md=None, names=None):
+    r = judge2(cand, date_iso, prev_iso, move, md, names)
+    return r[0] if r else None
+
+
+def saved(info, g):
+    """저장할 기사 정보: 임시 값(_로 시작) 빼고, 참고 기사면 g='r'."""
+    out = {k: v for k, v in info.items() if not k.startswith("_")}
+    out.pop("g", None)
+    if g == "r":
+        out["g"] = "r"
+    return out
 
 
 def pick_for_event(cands, date_iso, prev_iso, move, md=None):
     best = None
     for c in cands:
-        s = judge(c, date_iso, prev_iso, move, md)
-        if s is None:
+        r = judge2(c, date_iso, prev_iso, move, md)
+        if r is None:
             continue
-        if best is None or s > best[0] or (s == best[0] and c[0] < best[1]):   # 같은 점수면 이른 기사
-            best = (s, c[0], c[2])
-    return best[2] if best else None
+        sc, g = r
+        if best is None or sc > best[0] or (sc == best[0] and c[0] < best[1]):   # 같은 점수면 이른 기사
+            best = (sc, c[0], c[2], g)
+    return saved(best[2], best[3]) if best else None
 
 
 def backfill_news(stock, pending):
@@ -687,7 +765,8 @@ def backfill_news(stock, pending):
         if found:
             e["n"] = found
         else:
-            e.pop("n", None)                             # 예전 규칙으로 붙은 틀린 기사도 지움
+            if (e.get("n") or {}).get("g") != "r":   # 다시 찾아도 없으면 참고 기사는 그대로 둠
+                e.pop("n", None)                             # 예전 규칙으로 붙은 틀린 기사도 지움
         e["nb"] = MATCH_VER                              # 과거 기사 찾기 시도 완료 (규칙 버전)
     return True
 
@@ -707,7 +786,7 @@ def drop_bad_old_articles(stock):
         except (KeyError, ValueError):
             continue
         base = (2 if press_of(n.get("u", ""))[1] else 0) + (1 if any(w in n.get("t", "") for w in NEWS_WORDS) else 0)
-        if not name_in(n.get("t", ""), stock["name"]) or judge((t, base, n), d, dates[i - 1] if i else d, event_move(bars, i)) is None:
+        if not name_in(n.get("t", ""), stock["name"]) or judge((t, base, n), d, dates[i - 1] if i else d, event_move(bars, i), names=[stock["name"]]) is None:
             e.pop("n", None)
             dropped += 1
     return dropped
@@ -1250,7 +1329,8 @@ def main():
                     if found:
                         e["n"] = found
                     else:
-                        e.pop("n", None)
+                        if (e.get("n") or {}).get("g") != "r":   # 다시 찾아도 없으면 참고 기사는 그대로 둠
+                            e.pop("n", None)
                     e["nc"] = MATCH_VER
                 except Exception as err:
                     warn(f"{s['name']} 뉴스: {err}")
