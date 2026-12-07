@@ -233,7 +233,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
   <dialog id="editdlg" class="dlg"></dialog>
 
   <main class="main">
-    <div class="banner" id="banner"><b>샘플 데이터</b> · 시세·재무·기사 제목은 화면 확인용 예시예요. 실제 시세가 아니에요. 기사 버튼은 그 날짜로 필터된 실제 네이버 뉴스 검색을 열어요. <b>투자 권유가 아니에요.</b></div>
+    <div class="banner" id="banner">큰 움직임이 있었던 날의 뉴스·공시를 캔들 위에서 보여줘요. 시세·재무는 공공데이터·DART·SEC 등 공개 자료로 매일 갱신돼요. <b>투자 권유가 아니에요.</b></div>
 
     <header class="head" id="head"></header>
 
@@ -527,7 +527,12 @@ async function ensure(s){
   s.shares=d.shares||0; s.info=d.info||null; s.notesFile=d.notes||null;
   const f=d.fin, T=v=>v==null?null:v/(isUS(s)?1e9:1e12);   // 국내 조 원, 해외 십억 달러
   s.fin2=f?{fs:f.fs,y:(f.y||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),q:(f.q||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),niYear:f.ni_year}:null;
-  s.eps=f&&f.ni!=null&&s.shares?f.ni/s.shares:null;
+  // PER용 순이익: 최근 4개 분기가 이어져 있으면 그 합계(증권사 앱과 같은 방식), 아니면 최근 연간 순이익
+  const q4=((f&&f.q)||[]).slice(-4), qi=l=>{const m=/^(\d+)\.(\d)Q$/.exec(l||'');return m?+m[1]*4+(+m[2]):NaN;};
+  const ttm=q4.length===4&&q4.every((x,i)=>x.n!=null&&(!i||qi(x.l)-qi(q4[i-1].l)===1));
+  const ni=ttm?q4.reduce((a,x)=>a+x.n,0):f?f.ni:null;
+  s.niBasis=ttm?`최근 4개 분기(${q4[0].l}~${q4[3].l})`:f&&f.ni_year?f.ni_year+(isUS(s)?' 회계연도':'년')+' 연간':'최근 연간';
+  s.eps=ni!=null&&s.shares?ni/s.shares:null;
   s.bps=f&&f.eq!=null&&s.shares?f.eq/s.shares:null;
   if(d.sector)s.sec=d.sector;
   s.dps=d.div?d.div.dps:null; s.divYear=d.div?d.div.year:null;
@@ -928,7 +933,7 @@ function renderInfo(){
   const finTitle=s.real?`연결 기준이 없으면 별도 기준`:'연결 기준, 예시 수치';
   const finTitle2=s.real?(isUS(s)?'SEC 공시(10-K·10-Q)':s.fin2&&s.fin2.fs==='OFS'?'별도 기준, DART 공시':'연결 기준, DART 공시'):finTitle;
   const metricNote=s.real
-    ?`PER·PBR은 ${dlabel(L())} 종가를 기준으로, ${s.fin2&&s.fin2.niYear?s.fin2.niYear+(isUS(s)?' 회계연도 ':'년 '):''}연간 순이익과 최근 자본총계를 ${isUS(s)?'발행':'상장'}주식수로 나눈 간이 계산이에요. 증권사 수치와 조금 다를 수 있어요.${s.divYear?` 배당은 ${s.divYear}년 결산 기준이에요.`:''}`
+    ?`PER·PBR은 ${dlabel(L())} 종가를 기준으로, ${s.niBasis||'최근 연간'} 순이익 합계와 최근 자본총계를 ${isUS(s)?'발행':'상장'}주식수로 나눈 간이 계산이에요. 증권사 수치와 조금 다를 수 있어요.${s.divYear?` 배당은 ${s.divYear}년 결산 기준이에요.`:''}`
     :`영어 지표 옆 ? 를 누르면 뜻을 볼 수 있어요. PER·PBR·배당수익률은 ${dlabel(L())} 종가와 최근 연간 EPS·BPS·배당으로 계산했어요. 샘플이라 예시 수치예요.`;
   $('p-info').innerHTML=(canEdit()?'<div class="editbar"><button class="btn ghost" id="f-open">✎ 정보 편집</button></div>':'')+`<div class="info">
     <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
