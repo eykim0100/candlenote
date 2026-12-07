@@ -124,6 +124,7 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .go{display:flex;align-items:center;justify-content:center;gap:6px;padding:10px;border-radius:8px;background:var(--fg);color:var(--bg);font-weight:600;text-decoration:none;font-size:13.5px}
 .go:hover{opacity:.9}
 .fine{font-size:11.5px;color:var(--muted);margin:0}
+.gapwhy{display:inline-block;margin-top:4px;font-size:11px;color:var(--muted);opacity:.85}
 .empty{font-size:13px;color:var(--muted);margin:0;border-top:1px solid var(--line);padding-top:14px}
 
 .events{display:flex;flex-direction:column;gap:8px}
@@ -520,6 +521,12 @@ async function loadIndex(){
   if(us&&us.fx&&us.fx.rate){FX=us.fx.rate;FX_DATE=us.fx.date;}
   STOCKS=[...(kr?real(kr,'KR'):SAMPLE.filter(s=>!isUS(s))),...(us?real(us,'US'):SAMPLE.filter(isUS))];
 }
+function finMissingWhy(s,d){
+  if(isUS(s))return 'SEC 공시에서 재무제표를 받지 못해 PER·EPS를 계산하지 못했어요.';
+  const ind=String((d.info||{}).ind||'');
+  if(/^64[12]/.test(ind)||/인프라|리츠|REIT/i.test(s.name))return '투자회사(펀드)라 DART에 매출·영업이익 같은 일반 회사용 재무제표가 없어요. 그래서 실적과 PER·EPS를 보여줄 수 없어요.';
+  return 'DART에서 재무제표를 받지 못해 PER·EPS를 계산하지 못했어요.';
+}
 async function ensure(s){
   if(s.bars||!s.real)return;
   const r=await fetch(`data/${isUS(s)?'us':'kr'}/${s.code}.json`,{cache:'no-cache'});
@@ -533,9 +540,23 @@ async function ensure(s){
   s.fin2=f?{fs:f.fs,y:(f.y||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),q:(f.q||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),niYear:f.ni_year}:null;
   // PER용 순이익: 최근 4개 분기가 이어져 있으면 그 합계(증권사 앱과 같은 방식), 아니면 최근 연간 순이익
   const q4=((f&&f.q)||[]).slice(-4), qi=l=>{const m=/^(\d+)\.(\d)Q$/.exec(l||'');return m?+m[1]*4+(+m[2]):NaN;};
-  const ttm=q4.length===4&&q4.every((x,i)=>x.n!=null&&(!i||qi(x.l)-qi(q4[i-1].l)===1));
-  const ni=ttm?q4.reduce((a,x)=>a+x.n,0):f?f.ni:null;
-  s.niBasis=ttm?`최근 4개 분기(${q4[0].l}~${q4[3].l})`:f&&f.ni_year?f.ni_year+(isUS(s)?' 회계연도':'년')+' 연간':'최근 연간';
+  const seq=q4.every((x,i)=>!i||qi(x.l)-qi(q4[i-1].l)===1), hasN=q4.length&&q4.every(x=>x.n!=null);
+  const yLab=f&&f.ni_year?f.ni_year+(isUS(s)?' 회계연도':'년')+' 연간':'최근 연간';
+  let ni=null; s.niBasis=null; s.perWhy='';   // perWhy: 4개 분기 합계를 못 쓴 이유 (화면에 작은 회색 글씨)
+  if(!f){
+    s.perWhy=finMissingWhy(s,d);
+  }else if(q4.length===4&&seq&&hasN){
+    ni=q4.reduce((a,x)=>a+x.n,0); s.niBasis=`최근 4개 분기(${q4[0].l}~${q4[3].l})`;
+  }else if(q4.length>=2&&q4.length<4&&seq&&hasN){
+    // 상장·분할한 지 얼마 안 돼 분기가 모자란 회사: 있는 분기 합계를 1년치로 환산
+    ni=q4.reduce((a,x)=>a+x.n,0)*4/q4.length; s.niBasis=`최근 ${q4.length}개 분기(${q4[0].l}~${q4[q4.length-1].l}) 합계를 1년치로 환산한`;
+    s.perWhy=`상장(분할) 후 공시된 분기 실적이 ${q4.length}개뿐이라 4개 분기 합계를 낼 수 없어요. 그래서 ${q4.length}개 분기 합계 × 4/${q4.length}로 계산했어요.`;
+  }else{
+    ni=f.ni; s.niBasis=ni!=null?yLab:null;
+    const why=!q4.length?'분기 실적 공시가 없어서':!hasN?'공시 자료에 분기 순이익 항목이 비어 있어서':'분기 실적이 이어지지 않아서';
+    s.perWhy=ni!=null?`${why} 최근 4개 분기 합계 대신 ${yLab} 순이익으로 계산했어요.`
+      :`${why.replace(/서$/,'고')} 연간 순이익도 없어 PER·EPS를 계산하지 못했어요.`;
+  }
   s.eps=ni!=null&&s.shares?ni/s.shares:null;
   s.bps=f&&f.eq!=null&&s.shares?f.eq/s.shares:null;
   if(d.sector)s.sec=d.sector;
@@ -843,6 +864,14 @@ function finRowsOf(s){
   }
   return quarters(s);
 }
+function finGapWhy(s){
+  if(!s.real)return '';
+  if(!s.fin2)return `<br><span class="gapwhy">${s.perWhy||'재무 자료가 없어요.'}</span>`;
+  const rows=finMode==='y'?s.fin2.y:s.fin2.q, miss=[];
+  if(rows.some(x=>x.o==null))miss.push(isUS(s)?'영업이익: 이 회사는 SEC 공시에 영업이익 항목을 따로 내지 않아요':'영업이익: DART 공시 자료에 영업이익 항목이 없어요');
+  if(rows.some(x=>x.r==null))miss.push('매출: 공시 자료에 매출 항목이 없어요');
+  return miss.length?`<br><span class="gapwhy">'-'로 비어 있는 칸 · ${miss.join(' / ')}.</span>`:'';
+}
 function finRows(s){
   const rows=finRowsOf(s);
   if(!rows.length)return '<p class="fine">아직 불러온 재무 데이터가 없어요.</p>';
@@ -951,7 +980,7 @@ function renderInfo(){
   const finTitle=s.real?`연결 기준이 없으면 별도 기준`:'연결 기준, 예시 수치';
   const finTitle2=s.real?(isUS(s)?'SEC 공시(10-K·10-Q)':s.fin2&&s.fin2.fs==='OFS'?'별도 기준, DART 공시':'연결 기준, DART 공시'):finTitle;
   const metricNote=s.real
-    ?`PER·PBR은 ${dlabel(L())} 종가를 기준으로, ${s.niBasis||'최근 연간'} 순이익 합계와 최근 자본총계를 ${isUS(s)?'발행':'상장'}주식수로 나눈 간이 계산이에요. 증권사 수치와 조금 다를 수 있어요.${s.divYear?` 배당은 ${s.divYear}년 결산 기준이에요.`:''}`
+    ?`PER·PBR은 ${dlabel(L())} 종가를 기준으로, ${s.niBasis||'최근 연간'} 순이익과 최근 자본총계를 ${isUS(s)?'발행':'상장'}주식수로 나눈 간이 계산이에요. 증권사 수치와 조금 다를 수 있어요.${s.divYear?` 배당은 ${s.divYear}년 결산 기준이에요.`:''}${s.perWhy?`<br><span class="gapwhy">${s.perWhy}</span>`:''}`
     :`영어 지표 옆 ? 를 누르면 뜻을 볼 수 있어요. PER·PBR·배당수익률은 ${dlabel(L())} 종가와 최근 연간 EPS·BPS·배당으로 계산했어요. 샘플이라 예시 수치예요.`;
   $('p-info').innerHTML=(canEdit()?'<div class="editbar"><button class="btn ghost" id="f-open">✎ 정보 편집</button></div>':'')+`<div class="info">
     <div style="display:flex;flex-direction:column;gap:16px;min-width:0">
@@ -960,7 +989,7 @@ function renderInfo(){
       <div class="card"><div class="card-top"><h2>실적 <span class="fine" style="font-weight:400">· ${finTitle2}</span></h2>
         <div class="seg" id="finmode"><button data-m="y" aria-pressed="${finMode==='y'}">연간</button><button data-m="q" aria-pressed="${finMode==='q'}">분기</button></div></div>
         <div class="fin">${finRows(s)}</div>
-        <p class="fine">${finNote}</p>
+        <p class="fine">${finNote}${finGapWhy(s)}</p>
       </div>
     </div>
     <div class="card"><h2>투자 지표</h2>

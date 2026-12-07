@@ -35,6 +35,7 @@ KEEP_BARS = 400            # 종목별로 보관할 일봉 개수 (1년 차트 +
 BACKFILL_DAYS = 600        # 처음 수집할 때 거슬러 올라갈 달력 일수
 KEEP_DROPPED_DAYS = 30     # 상위권에서 빠진 종목도 30일간은 계속 갱신
 FIN_REFRESH_DAYS = 7       # 재무·배당은 7일마다 다시 확인
+FIN_VER = 2                # 재무 읽는 규칙 버전. 올리면 다음 실행 때 모든 종목 재무를 바로 다시 받음
 INFO_REFRESH_DAYS = 30     # 기업 기본정보는 30일마다
 NEWS_LOOKBACK_DAYS = 4     # 뉴스는 최근 며칠 안의 이벤트만 찾음 (검색 API가 날짜 필터를 지원하지 않음)
 NEWS_MAX_CALLS = 400       # 최근 이벤트용 하루 뉴스 API 호출 상한
@@ -287,9 +288,13 @@ def dart_corp_codes():
 ACCOUNTS = {
     "rev": ("매출액", "수익(매출액)", "영업수익", "매출"),
     "op": ("영업이익", "영업이익(손실)"),
-    "ni": ("당기순이익", "당기순이익(손실)"),
+    "ni": ("당기순이익", "당기순이익(손실)"),   # 그 밖의 이름(분기순이익·당기순손실 등)은 NI_NAME_RE로
     "eq": ("자본총계",),
 }
+
+
+# 회사·보고서마다 순이익 계정 이름이 달라요: 분기순이익, 반기순이익(손실), 연결당기순이익, 당기순손익 …
+NI_NAME_RE = re.compile(r"^(연결)?(당기|분기|반기)순(이익|손익|손실|이익\(손실\)|손익\(손실\))$")
 
 
 def pick_accounts(items):
@@ -303,7 +308,7 @@ def pick_accounts(items):
             for key, names in ACCOUNTS.items():
                 if key in out:
                     continue
-                if name in names:
+                if name in names or (key == "ni" and NI_NAME_RE.match(name)):
                     out[key] = (to_int(it.get("thstrm_amount")), to_int(it.get("thstrm_add_amount")),
                                 to_int(it.get("frmtrm_amount")), to_int(it.get("bfefrmtrm_amount")))
         if out:
@@ -1247,7 +1252,7 @@ def main():
         for code, s in stocks.items():
             if code in corp_map:
                 s["corp"] = corp_map[code]
-        need_fin = [s["corp"] for s in stocks.values() if s.get("corp") and days_since(s.get("fin_at")) >= FIN_REFRESH_DAYS]
+        need_fin = [s["corp"] for s in stocks.values() if s.get("corp") and (days_since(s.get("fin_at")) >= FIN_REFRESH_DAYS or int(s.get("fin_ver") or 0) < FIN_VER)]
         if need_fin:
             log(f"📊 재무 갱신 {len(need_fin)}개")
             fin = collect_financials(need_fin)
@@ -1257,6 +1262,7 @@ def main():
                     if c in fin:
                         s["fin"] = fin[c]
                     s["fin_at"] = TODAY.isoformat()
+                    s["fin_ver"] = FIN_VER
                     try:
                         div = collect_dividend(c)
                         if div is not None:

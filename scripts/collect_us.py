@@ -24,6 +24,10 @@ FINNHUB_KEY = os.environ.get("FINNHUB_API_KEY", "").strip()
 YAHOO = "https://query1.finance.yahoo.com/v8/finance/chart/"
 SEC_UA = {"User-Agent": "candlenote-collector research@example.com"}
 FIN_REFRESH_DAYS = 7
+FIN_VER = 2      # 재무 읽는 규칙 버전 (올리면 다음 실행 때 바로 다시 받음)
+# 순이익 태그: 회사마다 달라서 앞에서부터 있는 것을 씀 (기간마다 따로)
+#   NetIncomeLoss → 보통주 귀속 순이익(부킹·캐터필러) → 비지배지분 포함 순이익(브로드컴·마스터카드)
+NI_TAGS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss")
 PROFILE_REFRESH_DAYS = 30
 K.BACKFILL_MAX_CALLS = 3000          # 국내 5,000 + 해외 3,000 (+ 최근 400씩, 이유 1,500씩) → 하루 약 11,800회
 K.WHY_FILE = DATA / "_why.json"
@@ -201,13 +205,28 @@ def _qlabel(end, year_ends):
     return f"{fy_end.year % 100:02d}.{max(1, min(4, q))}Q"
 
 
-def collect_fin(cik):
+# 회사 재편으로 SEC 등록번호가 바뀐 종목: 예전 번호의 재무도 합쳐 읽음 (엑슨모빌 2026년 새 지주회사)
+OLD_CIKS = {"XOM": ("0000034088",)}
+
+
+def _merge_facts(a, b):
+    for tax, tags in b.items():
+        for tag, v in tags.items():
+            for unit, rows in (v.get("units") or {}).items():
+                a.setdefault(tax, {}).setdefault(tag, {}).setdefault("units", {}).setdefault(unit, []).extend(rows)
+    return a
+
+
+def collect_fin(cik, old=()):
     facts = sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{cik}.json").get("facts", {})
+    for oc in old:
+        facts = _merge_facts(facts, sec_get(f"https://data.sec.gov/api/xbrl/companyfacts/CIK{oc}.json").get("facts", {}))
     ry, rq = _series(facts, REV_TAGS)
     oy, oq = _series(facts, ("OperatingIncomeLoss",))
-    ny, nq = _series(facts, ("NetIncomeLoss",))
-    if not ry and not ny:
+    ny, nq = _series(facts, NI_TAGS)
+    if not (ry or ny or rq or nq):
         return None, {}
+    # 연간 보고서가 아직 없는 회사(예: 엑슨모빌은 2026년 새 등록번호로 바뀜)는 분기만
     year_ends = sorted({dt.date.fromisoformat(p[1]) for p in (ry or ny)})
     ylist = sorted(set(ry) | set(ny), key=lambda p: p[1])[-4:]
     qlist = sorted(set(rq) | set(nq), key=lambda p: p[1])[-4:]
@@ -463,9 +482,9 @@ def main():
                 s["_filings"] = filings
             except Exception as e:
                 warn(f"{names[0]} SEC 공시: {e}")
-            if K.days_since(s.get("fin_at")) >= FIN_REFRESH_DAYS:
+            if K.days_since(s.get("fin_at")) >= FIN_REFRESH_DAYS or int(s.get("fin_ver") or 0) < FIN_VER:
                 try:
-                    fin, extra = collect_fin(cik)
+                    fin, extra = collect_fin(cik, OLD_CIKS.get(tk, ()))
                     if fin:
                         s["fin"] = fin
                     if extra.get("div") is not None or fin:
@@ -473,6 +492,7 @@ def main():
                     if extra.get("shares") and not FINNHUB_KEY:
                         s["shares"] = extra["shares"]
                     s["fin_at"] = today
+                    s["fin_ver"] = FIN_VER
                 except Exception as e:
                     warn(f"{names[0]} SEC 재무: {e}")
         if FINNHUB_KEY and K.days_since(s.get("prof_at")) >= PROFILE_REFRESH_DAYS and not time_up():
