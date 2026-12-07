@@ -960,7 +960,7 @@ function renderInfo(){
 }
 
 // ---------- 편집 모드 ----------
-const EDIT_URL=/[?&]edit/.test(location.search);
+const EDIT_URL=/[?&]edit(=|&|$)/.test(location.search);
 function renderEditBtn(){const b=$('editbtn');b.hidden=!(EDIT_URL||TOKEN);b.setAttribute('aria-pressed',!!(editOn&&TOKEN));b.textContent=editOn&&TOKEN?'✎ 편집 모드 켜짐':'✎ 편집 모드';}
 function openEditDlg(){
   const d=$('editdlg');
