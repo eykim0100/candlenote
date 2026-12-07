@@ -294,6 +294,12 @@ def best_filing(filings, date_iso, prev_iso):
 
 
 # ---------------------------------------------------------------- Finnhub (주식 수·시가총액)
+# Finnhub가 '클래스 A 환산' 주식 수를 주는 종목 → 우리가 보여주는 주식(클래스 B) 기준으로 바꾸는 배수
+# 버크셔: A주 1주 = B주 1,500주. Finnhub 143만 주(A 환산) × 1,500 = 약 21.5억 주(B 환산)
+SHARE_FACTOR = {"BRK-B": 1500}
+PROF_VER = 2     # 주식 수 읽는 규칙 버전 (올리면 다음 실행 때 바로 다시 받음)
+
+
 def finnhub_profile(ticker):
     time.sleep(1.1)                   # 분당 60회 제한
     r = K.SESSION.get("https://finnhub.io/api/v1/stock/profile2", params={"symbol": ticker.replace("-", "."), "token": FINNHUB_KEY}, timeout=30)
@@ -495,14 +501,15 @@ def main():
                     s["fin_ver"] = FIN_VER
                 except Exception as e:
                     warn(f"{names[0]} SEC 재무: {e}")
-        if FINNHUB_KEY and K.days_since(s.get("prof_at")) >= PROFILE_REFRESH_DAYS and not time_up():
+        if FINNHUB_KEY and (K.days_since(s.get("prof_at")) >= PROFILE_REFRESH_DAYS or int(s.get("prof_ver") or 0) < PROF_VER) and not time_up():
             try:
                 p = finnhub_profile(tk)
                 if p["shares"]:
-                    s["shares"] = p["shares"]
+                    s["shares"] = p["shares"] * SHARE_FACTOR.get(tk, 1)
                 if p["hm"]:
                     s.setdefault("info", {})["hm"] = p["hm"]
                 s["prof_at"] = today
+                s["prof_ver"] = PROF_VER
             except Exception as e:
                 warn(f"{names[0]} Finnhub: {e}")
         stocks[tk] = s
