@@ -123,7 +123,10 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .empty{font-size:13px;color:var(--muted);margin:0;border-top:1px solid var(--line);padding-top:14px}
 
 .events{display:flex;flex-direction:column;gap:8px}
-.ev-list{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.ev-list{display:flex;gap:8px;align-items:flex-start;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.ev-list .ev-yr{flex:none;align-self:stretch;display:flex;align-items:center;padding:0 2px 0 6px;border-left:1px solid var(--line);color:var(--muted);font-size:11.5px;font-weight:600}
+.ev-list .sub{color:var(--muted);font-size:11.5px}
+#evnote{margin-top:6px}
 .ev-list button{flex:none;display:flex;flex-direction:column;gap:2px;align-items:flex-start;padding:8px 12px;border:1px solid var(--line);background:var(--surface);border-radius:8px;font-size:12.5px}
 .ev-list button[aria-current="true"]{border-color:var(--fg)}
 .ev-list .k{font-weight:600}
@@ -225,7 +228,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
     <div class="seg region" id="region"><button data-r="KR">국내</button><button data-r="US">해외</button></div>
     <input id="q" class="search" type="search" placeholder="종목명 또는 코드 검색" aria-label="종목 검색">
     <div id="lists" class="lists"></div>
-    <button id="editbtn" class="editbtn" aria-pressed="false">✎ 편집 모드</button>
+    <button id="editbtn" class="editbtn" aria-pressed="false" hidden>✎ 편집 모드</button>
   </aside>
   <dialog id="editdlg" class="dlg"></dialog>
 
@@ -266,6 +269,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
       <div class="events">
         <div class="label">주요 이벤트 (최근 1년)</div>
         <div class="ev-list" id="evlist"></div>
+        <p class="fine" id="evnote"></p>
       </div>
     </section>
 
@@ -656,7 +660,7 @@ function searchUrl(i,q){
 function discHtml(d){return d?`<a class="tag disc" href="${esc(d.u)}" target="_blank" rel="noopener" title="${isUS(cur)?'SEC':'DART'} 공시 원문 열기">공시 · ${esc(d.t)} ↗</a>`:''}
 function renderDetail(){
   const b=cur.bars[sel];
-  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span class="pill ${b.chg>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>`:''}</div>
+  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span class="pill ${((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>`:''}</div>
   <dl class="ohlc num">
     <div><dt>시가</dt><dd>${px(b.open)}</dd></div><div><dt>종가</dt><dd>${px(b.close)}</dd></div>
     <div><dt>고가</dt><dd>${px(b.high)}</dd></div><div><dt>저가</dt><dd>${px(b.low)}</dd></div>
@@ -753,8 +757,18 @@ function renderEvents(){
   const from=Math.max(0,cur.bars.length-250);
   const ev=cur.bars.filter(b=>((b.event&&!b.co)||pinOf(cur,b))&&b.i>=from).reverse();
   const nco=cur.bars.filter(b=>b.event&&b.co&&!pinOf(cur,b)&&b.i>=from).length;
-  $('evlist').innerHTML=(ev.length?ev.map(b=>`<button data-i="${b.i}" aria-current="${b.i===sel}"><span class="dt num">${dlabel(b.i,true)}${pinOf(cur,b)?' · 고른 기사':b.news?' · 뉴스':b.disc?' · 공시':''}</span><span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span></button>`).join(''):'<span class="fine">최근 1년 동안 이 종목만의 큰 움직임이 없었어요.</span>')
-    +(nco?`<span class="fine">시장·업종이 다 같이 움직인 ${nco}일은 목록에서 뺐어요. 차트 위 '동반 움직임'을 켜면 회색 점으로 보여요.</span>`:'');
+  let yr=cur.bars[L()].time.slice(0,4);
+  $('evlist').innerHTML=ev.length?ev.map(b=>{
+    const y=b.time.slice(0,4),sep=y!==yr?`<span class="ev-yr num">${y}</span>`:'';yr=y;
+    const tag=pinOf(cur,b)?' · 고른 기사':b.news?' · 뉴스':b.disc?' · 공시':'';
+    const gapK=b.kind==='갭상승'||b.kind==='갭하락';
+    // 갭 이벤트는 갭 크기를 크게, 그날 종가 등락은 아래 작게 (이름표와 숫자 방향이 어긋나 보이지 않게)
+    const main=gapK?`<span class="k ${cls(b.gap)}">${b.kind} ${pct(b.gap,1)}</span><span class="sub num">종가 <span class="${cls(b.chg)}">${pct(b.chg,1)}</span></span>`
+      :`<span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span>`;
+    return `${sep}<button data-i="${b.i}" aria-current="${b.i===sel}"><span class="dt num">${dlabel(b.i,true)}${tag}</span>${main}</button>`;
+  }).join(''):'<span class="fine">최근 1년 동안 이 종목만의 큰 움직임이 없었어요.</span>';
+  $('evnote').textContent=nco?`시장·업종이 다 같이 움직인 ${nco}일은 목록에서 뺐어요. 차트 위 '동반 움직임'을 켜면 회색 점으로 보여요.`:'';
+  $('evnote').hidden=!nco;
 }
 $('evlist').addEventListener('click',e=>{const b=e.target.closest('button');if(b)select(+b.dataset.i,true)});
 
@@ -946,7 +960,8 @@ function renderInfo(){
 }
 
 // ---------- 편집 모드 ----------
-function renderEditBtn(){const b=$('editbtn');b.setAttribute('aria-pressed',!!(editOn&&TOKEN));b.textContent=editOn&&TOKEN?'✎ 편집 모드 켜짐':'✎ 편집 모드';}
+const EDIT_URL=/[?&]edit/.test(location.search);
+function renderEditBtn(){const b=$('editbtn');b.hidden=!(EDIT_URL||TOKEN);b.setAttribute('aria-pressed',!!(editOn&&TOKEN));b.textContent=editOn&&TOKEN?'✎ 편집 모드 켜짐':'✎ 편집 모드';}
 function openEditDlg(){
   const d=$('editdlg');
   d.innerHTML=TOKEN?`<h2>편집 모드</h2>
