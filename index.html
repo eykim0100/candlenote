@@ -533,7 +533,9 @@ async function ghUpdate(kind,mutate,msg){
   }
   throw new Error('다른 저장과 겹쳤어요. 잠시 뒤 다시 시도해 주세요');
 }
+let DRAFT={};   // 자동 작성 초안 (data/notes_draft.json) — 직접 쓴 설명이 없을 때만 보여줌
 async function loadOverlays(){
+  fetch('data/notes_draft.json',{cache:'no-cache'}).then(r=>r.ok?r.json():{}).then(j=>{DRAFT=j||{};if(cur)renderInfo();}).catch(()=>{});
   await Promise.all(Object.keys(OV_PATH).map(async k=>{
     if(TOKEN){try{OV[k]=(await ghRead(OV_PATH[k])).json;return;}catch(e){}}
     try{const r=await fetch(OV_PATH[k],{cache:'no-cache'});OV[k]=r.ok?await r.json():{};}catch(e){OV[k]={};}
@@ -1115,8 +1117,11 @@ function aboutCard(s){
   const n=notesOf(s);
   const info=s.real?s.info:null;
   let body='';
-  if(n&&n.desc)body+=`<p>${esc(n.desc)}</p>`;
-  if(n&&n.products&&n.products.length)body+=`<div class="chips">${n.products.map(p=>`<span>${esc(p)}</span>`).join('')}</div>`;
+  const dr=s.real&&!(n&&n.desc)?DRAFT[s.code]:null;   // 직접 쓴 설명이 없으면 자동 초안
+  const desc=dr?dr.desc:n&&n.desc, prods=dr&&!(n&&n.products&&n.products.length)?dr.products:n&&n.products;
+  if(desc)body+=`<p>${esc(desc)}</p>`;
+  if(prods&&prods.length)body+=`<div class="chips">${prods.map(p=>`<span>${esc(p)}</span>`).join('')}</div>`;
+  if(dr)body+=`<p class="fine">${esc(dr.src||'공시')}의 사업 설명을 바탕으로 자동으로 쓴 요약이에요. 틀린 곳이 있을 수 있어요.</p>`;
   if(info){
     const hm=info.hm&&`<a href="${esc(info.hm)}" target="_blank" rel="noopener">${esc(info.hm.replace(/^https?:\/\//,''))} ↗</a>`;
     if(hm)body+=`<p class="fine" style="font-size:13px">홈페이지 ${hm}</p>`;
@@ -1135,7 +1140,9 @@ function segCard(s){
   </div>`;
 }
 function infoForm(s){
-  const n=notesOf(s)||{}, est=n.est||{}, sec=n.sector||'', avg=OV.sector[sec]||{};
+  const n0=notesOf(s)||{}, dr=DRAFT[s.code];
+  const n=dr&&!n0.desc?{...n0,desc:dr.desc,products:n0.products&&n0.products.length?n0.products:dr.products}:n0;   // 설명이 비어 있으면 자동 초안을 미리 채움
+  const est=n.est||{}, sec=n.sector||'', avg=OV.sector[sec]||{};
   const lastQ=s.fin2&&s.fin2.q[0]?s.fin2.q[0].l:null;
   const nextQ=lastQ?(()=>{let [y,q]=lastQ.replace('Q','').split('.').map(Number);q++;if(q>4){q=1;y++;}return `${pad(y)}.${q}Q`})():'';
   const lastY=s.fin2&&s.fin2.y[0]?String(+s.fin2.y[0].l+1):String(new Date().getFullYear());
@@ -1143,6 +1150,7 @@ function infoForm(s){
   return `<div class="card form" id="infoform"><h2>${esc(s.name)} 정보 편집</h2>
     <p class="fine">저장하면 GitHub 저장소의 data/kr_notes.json에 기록돼요. 빈칸은 화면에 표시하지 않아요.</p>
     <label class="field">업종<input id="f-sector" value="${v(sec)}" placeholder="예: 반도체 · 전자"></label>
+    ${dr&&!n0.desc?'<p class="fine">기업 설명·주요 제품에 자동 초안을 미리 채워 뒀어요. 고쳐서 저장하면 직접 쓴 설명으로 바뀌어요.</p>':''}
     <label class="field">기업 설명<textarea id="f-desc" placeholder="어떤 사업을 하는 회사인지 2~3문장">${v(n.desc)}</textarea></label>
     <label class="field">주요 제품 (쉼표로 구분)<input id="f-products" value="${v((n.products||[]).join(', '))}" placeholder="예: DRAM, NAND, HBM"></label>
     <label class="field">매출 구성 (한 줄에 하나, 이름 뒤에 %)<textarea id="f-seg" placeholder="DX(모바일·가전) 55&#10;DS(반도체) 38&#10;디스플레이 등 7">${v((n.seg||[]).map(g=>g[0]+' '+g[1]).join('\n'))}</textarea></label>
