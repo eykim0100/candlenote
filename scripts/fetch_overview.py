@@ -74,16 +74,22 @@ def run_kr(out):
         return
     idx = K.load_json(K.DATA / "index.json", {})
     corp = K.dart_corp_codes()
-    for s in idx.get("stocks", []):
+    t0 = time.monotonic()
+    for n, s in enumerate(idx.get("stocks", [])):
         code = s["code"]
         if out.get(code, {}).get("text"):
             continue
+        if time.monotonic() - t0 > 25 * 60:          # 작업 시간 제한(40분) 전에 멈추고, 남은 건 다음 실행에서
+            K.warn("시간이 부족해서 남은 종목은 다음 실행 때 받아요.")
+            break
+        if n % 5 == 0:
+            K.save_json(OUT, out)                     # 중간 저장
         c = corp.get(code)
         if not c:
             K.warn(f"{s['name']}: DART 고유번호 없음")
             continue
         try:
-            for rcept, nm in dart_reports(c):
+            for rcept, nm in dart_reports(c)[:3]:    # 최신 보고서 3개까지만 시도
                 t = dart_overview(rcept)
                 if t:
                     out[code] = {"name": s["name"], "src": f"DART {nm}", "rcept": rcept, "text": t}
