@@ -1,0 +1,50 @@
+name: 회사 설명 원문 모으기
+
+# 회사 설명 초안용 원문(DART 사업의 개요·SEC 10-K 사업 설명) 발췌를 data/overview_src.json에 모아요.
+# 스크립트를 고쳐서 올리면 한 번 자동 실행, 필요하면 Actions 탭에서 'Run workflow'로 다시 실행.
+on:
+  push:
+    branches: [main]
+    paths: ['scripts/fetch_overview.py', '.github/workflows/overview.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: data-update
+  cancel-in-progress: false
+
+jobs:
+  overview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 준비
+        run: pip install -r requirements.txt
+
+      - name: 국내 사업의 개요 받기
+        env:
+          DART_API_KEY: ${{ secrets.DART_API_KEY }}
+        run: python scripts/fetch_overview.py kr
+
+      - name: 결과 저장
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/overview_src.json
+          if git diff --cached --quiet; then
+            echo "바뀐 내용이 없어요."
+          else
+            git commit -m "회사 설명 원문 발췌 갱신"
+            for i in 1 2 3 4 5; do
+              git pull --rebase origin main && git push && break
+              sleep $((i * 10))
+            done
+          fi
