@@ -271,8 +271,10 @@ dialog.dlg p{font-size:13px;margin:6px 0}
             </div>
             <div class="tools-r">
             <div class="seg ma" id="ma" title="이동평균선: 최근 며칠 종가의 평균을 이은 선">
+              <button data-n="5"><i style="background:var(--ma5)"></i>5일선</button>
               <button data-n="20"><i style="background:var(--ma20)"></i>20일선</button>
               <button data-n="60"><i style="background:var(--ma60)"></i>60일선</button>
+              <button data-n="120"><i style="background:var(--ma120)"></i>120일선</button>
             </div>
             <div class="seg mkt" id="mkttog"><button title="시장 지수 흐름을 형광펜 선으로 겹쳐 보기"><i></i><span id="mktname">시장</span></button></div>
             <div class="seg" id="cotog"><button aria-pressed="false" title="시장·업종이 다 같이 움직인 날 표시"><span class="dot co" style="vertical-align:middle;margin-right:5px"></span>동반 움직임</button></div>
@@ -282,8 +284,8 @@ dialog.dlg p{font-size:13px;margin:6px 0}
           <div class="hint"><span class="dot up"></span>오른 날<span class="dot down"></span>내린 날<span class="dot co"></span>시장과 같이 움직인 날 · 캔들을 누르면 그날 소식이 나와요<button class="infobtn" id="helpbtn" aria-expanded="false" aria-controls="helpbox" title="차트 보는 법">ⓘ</button></div>
           <div class="helpbox" id="helpbox" hidden>
             <div><b>점</b>갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 빨강은 오른 날, 파랑은 내린 날이에요. 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 흐린 작은 점으로 보여요.</div>
-            <div><b>이동평균선</b>최근 20일(약 한 달)·60일(약 석 달) 종가의 평균을 이은 선이에요. 주가가 선보다 위에 있으면 최근 평균보다 비싸게, 아래에 있으면 싸게 거래되고 있다는 뜻이에요.</div>
-            <div><b>시장 흐름</b>형광펜처럼 굵고 흐린 선은 이 종목이 속한 시장(코스피·코스닥·나스닥·S&amp;P 500)의 움직임이에요. 화면에 보이는 첫날을 이 종목 주가에 맞춰 그려서, 캔들이 선보다 위로 벌어지면 시장보다 더 오른 거예요. 국내는 시장 전체 종목의 시가총액 가중 평균으로 계산했어요.</div>
+            <div><b>이동평균선</b>최근 5일(약 일주일)·20일(약 한 달)·60일(약 석 달)·120일(약 반년) 종가의 평균을 이은 선이에요. 처음엔 20일선만 켜져 있고, 버튼으로 켜고 끌 수 있어요. 주가가 선보다 위에 있으면 최근 평균보다 비싸게, 아래에 있으면 싸게 거래되고 있다는 뜻이에요.</div>
+            <div><b>시장 흐름</b>형광펜처럼 굵고 흐린 선은 이 종목이 속한 시장(코스피·코스닥·나스닥·S&amp;P 500)의 움직임이에요. 화면에 보이는 첫날을 이 종목 주가에 맞춰 그려서, 캔들이 선보다 위로 벌어지면 시장보다 더 오른 거예요.</div>
           </div>
         </div>
         <div class="card detail" id="detail" aria-live="polite"></div>
@@ -478,8 +480,8 @@ let STOCKS=SAMPLE.slice(), META=null, KR_REAL=false, US_META=null, US_REAL=false
 let cur=null;
 let sel = null, range = 130, finMode = 'y', termOpen = null, region = 'KR';
 let fav = (()=>{try{const v=JSON.parse(store.get('cn.fav')||'[]');return Array.isArray(v)?v:[]}catch(e){return []}})();
-const MA_N=[20,60];
-const maOn = (()=>{const v=store.get('cn_ma');const on=v==null?['20']:v.split(',');return {20:on.includes('20'),60:on.includes('60')}})();
+const MA_N=[5,20,60,120];
+const maOn = (()=>{const v=store.get('cn_ma');const on=v==null?['20']:v.split(',');return Object.fromEntries(MA_N.map(n=>[n,on.includes(String(n))]))})();
 let mktOn = store.get('cn_mkt')!=='0';
 let coOn = store.get('cn_co')==='1';
 
@@ -697,17 +699,25 @@ function setHelp(open){$('helpbox').hidden=!open;$('helpbtn').setAttribute('aria
 $('helpbtn').addEventListener('click',()=>setHelp($('helpbox').hidden));
 if(!store.get('cn_help')){setHelp(true);store.set('cn_help','1');}   // 처음 방문 때만 펼쳐서 보여줌
 
-const MKT={}, MKT_NAME={KOSPI:'코스피',KOSDAQ:'코스닥',NASDAQ:'나스닥',NYSE:'S&P 500'};
+const MKT={}, IDX={}, MKT_NAME={KOSPI:'코스피',KOSDAQ:'코스닥',NASDAQ:'나스닥',NYSE:'S&P 500'};
 const mktKey=s=>MKT_NAME[s.market]?s.market:(isUS(s)?'NASDAQ':'KOSPI');
 async function loadMkt(r){
-  if(!(r in MKT)){try{const x=await fetch(`data/${r==='US'?'us':'kr'}/_market.json`,{cache:'no-cache'});MKT[r]=x.ok?((await x.json()).days||null):null;}catch(e){MKT[r]=null;}}
+  if(!(r in MKT)){
+    const get=async f=>{try{const x=await fetch(`data/${r==='US'?'us':'kr'}/${f}`,{cache:'no-cache'});return x.ok?await x.json():null;}catch(e){return null}};
+    const [m,ix]=await Promise.all([get('_market.json'),r==='KR'?get('_index.json'):null]);
+    MKT[r]=m&&m.days||null;
+    IDX[r]={};if(ix)for(const k in ix)IDX[r][k]=new Map(ix[k]);   // 실제 지수 종가 (국내: 코스피·코스닥)
+  }
   return MKT[r];
 }
-function buildMkt(s){            // 종목 캔들 날짜마다 시장 누적 지수(첫날 1), 그날 시장 등락
-  s.mkt=null;s.mktChg=null;const days=s.real&&MKT[regionOf(s)];if(!days)return;
-  const k=mktKey(s);let lv=null;
-  s.mktChg=s.bars.map(b=>{const v=(days[b.time]||{})[k];return v?v[0]:null});
-  s.mkt=s.bars.map((b,i)=>{const c=s.mktChg[i];if(c!=null)lv=lv==null?1:lv*(1+c);return lv;});
+function buildMkt(s){            // 종목 캔들 날짜마다 시장 지수 수준, 그날 시장 등락
+  s.mkt=null;s.mktChg=null;if(!s.real)return;
+  const days=MKT[regionOf(s)]||{},k=mktKey(s),ix=(IDX[regionOf(s)]||{})[k];
+  const est=s.bars.map(b=>{const v=(days[b.time]||{})[k];return v?v[0]:null});
+  let lv=null;
+  // 실제 지수 종가가 있으면 그대로, 그날 값이 비어 있으면 전날 수준에 평균 등락을 곱해 메움
+  s.mkt=s.bars.map((b,i)=>{const c=ix&&ix.get(b.time);if(c)lv=c;else if(est[i]!=null)lv=lv==null?(ix?null:1):lv*(1+est[i]);return lv;});
+  s.mktChg=s.mkt.map((v,i)=>i&&v!=null&&s.mkt[i-1]!=null?v/s.mkt[i-1]-1:est[i]);
   if(!s.mkt.some(v=>v!=null))s.mkt=null;
 }
 function drawMkt(){

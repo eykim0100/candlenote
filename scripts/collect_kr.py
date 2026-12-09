@@ -866,6 +866,31 @@ def market_of_day(rows):
     return {m: [round(a[0] / a[2], 5), round(a[1] / a[2], 5)] for m, a in acc.items() if a[2]}
 
 
+INDEX_FILE = DATA / "_index.json"
+KR_INDEX = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11"}    # 화면의 시장 흐름 선(실제 지수)용. 동반 움직임 판정은 _market.json 그대로
+
+
+def update_index():
+    """Yahoo에서 실제 코스피·코스닥 지수 종가(최근 2년)를 받아 _index.json에 저장. 실패한 지수는 예전 값 유지."""
+    out = load_json(INDEX_FILE, {})
+    for mk, sym in KR_INDEX.items():
+        try:
+            r = SESSION.get("https://query1.finance.yahoo.com/v8/finance/chart/" + sym,
+                            params={"range": "2y", "interval": "1d"}, headers={"User-Agent": "Mozilla/5.0"}, timeout=30)
+            r.raise_for_status()
+            res = r.json()["chart"]["result"][0]
+            off = res["meta"].get("gmtoffset") or 0
+            closes = res["indicators"]["quote"][0]["close"]
+            rows = [[dt.datetime.fromtimestamp(ts + off, dt.timezone.utc).date().isoformat(), round(c, 2)]
+                    for ts, c in zip(res.get("timestamp") or [], closes) if c]
+            if len(rows) > 100:
+                out[mk] = rows
+        except Exception as e:
+            warn(f"지수 {sym}: {e}")
+    if out:
+        save_json(INDEX_FILE, out)
+
+
 def update_market(stocks, latest_rows, latest):
     """오늘 것은 이미 받은 전체 시세로 계산, 빠진 과거 날짜는 최근 것부터 시간 예산 안에서 채움."""
     mk = load_json(MARKET_FILE, {})
@@ -1239,6 +1264,7 @@ def main():
     except Exception as e:
         warn(f"시장 흐름: {e}")
         market = load_json(MARKET_FILE, {}).get("days", {})
+    update_index()
 
     # 3) DART: 재무·배당·기업정보·공시
     if KEY_DART and time_up():
