@@ -12,7 +12,7 @@
 :root{
   --bg:#f5f6f8; --surface:#ffffff; --line:#e2e5eb; --fg:#151922; --muted:#646d80;
   --chip:#eef0f4; --up:#d3324a; --down:#2563d4; --accent:#b3741a; --accent-soft:#f8eedc;
-  --ma5:#8b5cf6; --ma20:#16a34a; --ma60:#ea8a1a; --ma120:#8a93a3;
+  --ma5:#8b5cf6; --ma20:#16a34a; --ma60:#ea8a1a; --ma120:#8a93a3; --mkt:#eab308;
   --sans:"IBM Plex Sans KR",system-ui,-apple-system,"Apple SD Gothic Neo","Malgun Gothic",sans-serif;
   --mono:"IBM Plex Mono",ui-monospace,Consolas,monospace;
   --r:10px;
@@ -20,11 +20,11 @@
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){
   --bg:#0e1116; --surface:#161a21; --line:#272d37; --fg:#e7eaf0; --muted:#8d96a7;
   --chip:#1f242d; --up:#f25c70; --down:#4f8ff6; --accent:#e2a53c; --accent-soft:#2c2416;
-  --ma5:#a78bfa; --ma20:#34c46e; --ma60:#f2a144; --ma120:#7c8596; color-scheme:dark}}
+  --ma5:#a78bfa; --ma20:#34c46e; --ma60:#f2a144; --ma120:#7c8596; --mkt:#facc15; color-scheme:dark}}
 :root[data-theme="dark"]{
   --bg:#0e1116; --surface:#161a21; --line:#272d37; --fg:#e7eaf0; --muted:#8d96a7;
   --chip:#1f242d; --up:#f25c70; --down:#4f8ff6; --accent:#e2a53c; --accent-soft:#2c2416;
-  --ma5:#a78bfa; --ma20:#34c46e; --ma60:#f2a144; --ma120:#7c8596; color-scheme:dark}
+  --ma5:#a78bfa; --ma20:#34c46e; --ma60:#f2a144; --ma120:#7c8596; --mkt:#facc15; color-scheme:dark}
 
 *{box-sizing:border-box}
 body{background:var(--bg);color:var(--fg);font-family:var(--sans);font-size:14px;line-height:1.5}
@@ -92,13 +92,26 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .tools-r{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px;margin-left:auto}
 .ma button{display:inline-flex;align-items:center;gap:5px}
 .ma i{width:10px;height:3px;border-radius:2px;display:inline-block}
+.mkt button{display:inline-flex;align-items:center;gap:5px}
+.mkt i{width:14px;height:6px;border-radius:3px;display:inline-block;background:var(--mkt);opacity:.5}
+.seg[hidden]{display:none}
 .chart-box{position:relative;height:440px}
 #chart{position:absolute;inset:0}
 .legend{position:absolute;top:4px;left:6px;z-index:3;font-size:12px;color:var(--muted);pointer-events:none;display:flex;flex-wrap:wrap;gap:2px 10px;background:color-mix(in srgb,var(--surface) 80%,transparent);padding:2px 6px;border-radius:6px}
 .legend b{color:var(--fg);font-weight:500}
-.hint{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:6px;margin-top:6px}
+.hint{font-size:12px;color:var(--muted);display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;margin-top:6px}
+.hint .dot{margin-left:4px}
+.infobtn{border:0;background:none;padding:0 4px;color:var(--muted);font-size:14px;line-height:1;cursor:pointer}
+.infobtn[aria-expanded="true"]{color:var(--fg)}
+.helpbox{font-size:12.5px;color:var(--muted);background:var(--chip);border-radius:8px;padding:10px 12px;margin-top:6px;display:flex;flex-direction:column;gap:6px}
+.helpbox[hidden]{display:none}
+.helpbox b{color:var(--fg);font-weight:600;margin-right:4px}
+details.more{margin-top:4px}
+details.more summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:8px 0}
 .dot{width:8px;height:8px;border-radius:50%;background:var(--accent);display:inline-block;flex:none}
-.dot.co{background:var(--muted)}
+.dot.up{background:var(--up)}
+.dot.down{background:var(--down)}
+.dot.co{background:var(--muted);opacity:.55;width:6px;height:6px}
 .co-line{font-size:14px;font-weight:600;margin:0}
 
 .detail{padding:16px;display:flex;flex-direction:column;gap:14px}
@@ -257,17 +270,21 @@ dialog.dlg p{font-size:13px;margin:6px 0}
               <button data-d="260">1년</button>
             </div>
             <div class="tools-r">
-            <div class="seg ma" id="ma">
-              <button data-n="5" aria-pressed="true"><i style="background:var(--ma5)"></i>5</button>
-              <button data-n="20" aria-pressed="true"><i style="background:var(--ma20)"></i>20</button>
-              <button data-n="60" aria-pressed="false"><i style="background:var(--ma60)"></i>60</button>
-              <button data-n="120" aria-pressed="false"><i style="background:var(--ma120)"></i>120</button>
+            <div class="seg ma" id="ma" title="이동평균선: 최근 며칠 종가의 평균을 이은 선">
+              <button data-n="20"><i style="background:var(--ma20)"></i>20일선</button>
+              <button data-n="60"><i style="background:var(--ma60)"></i>60일선</button>
             </div>
+            <div class="seg mkt" id="mkttog"><button title="시장 지수 흐름을 형광펜 선으로 겹쳐 보기"><i></i><span id="mktname">시장</span></button></div>
             <div class="seg" id="cotog"><button aria-pressed="false" title="시장·업종이 다 같이 움직인 날 표시"><span class="dot co" style="vertical-align:middle;margin-right:5px"></span>동반 움직임</button></div>
             </div>
           </div>
           <div class="chart-box"><div class="legend num" id="legend"></div><div id="chart"></div></div>
-          <div class="hint"><span class="dot"></span>표시된 날은 갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 회색 점으로 보여요. 아무 캔들이나 눌러보세요.</div>
+          <div class="hint"><span class="dot up"></span>오른 날<span class="dot down"></span>내린 날<span class="dot co"></span>시장과 같이 움직인 날 · 캔들을 누르면 그날 소식이 나와요<button class="infobtn" id="helpbtn" aria-expanded="false" aria-controls="helpbox" title="차트 보는 법">ⓘ</button></div>
+          <div class="helpbox" id="helpbox" hidden>
+            <div><b>점</b>갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 빨강은 오른 날, 파랑은 내린 날이에요. 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 흐린 작은 점으로 보여요.</div>
+            <div><b>이동평균선</b>최근 20일(약 한 달)·60일(약 석 달) 종가의 평균을 이은 선이에요. 주가가 선보다 위에 있으면 최근 평균보다 비싸게, 아래에 있으면 싸게 거래되고 있다는 뜻이에요.</div>
+            <div><b>시장 흐름</b>형광펜처럼 굵고 흐린 선은 이 종목이 속한 시장(코스피·코스닥·나스닥·S&amp;P 500)의 움직임이에요. 화면에 보이는 첫날을 이 종목 주가에 맞춰 그려서, 캔들이 선보다 위로 벌어지면 시장보다 더 오른 거예요. 국내는 시장 전체 종목의 시가총액 가중 평균으로 계산했어요.</div>
+          </div>
         </div>
         <div class="card detail" id="detail" aria-live="polite"></div>
       </div>
@@ -461,7 +478,9 @@ let STOCKS=SAMPLE.slice(), META=null, KR_REAL=false, US_META=null, US_REAL=false
 let cur=null;
 let sel = null, range = 130, finMode = 'y', termOpen = null, region = 'KR';
 let fav = (()=>{try{const v=JSON.parse(store.get('cn.fav')||'[]');return Array.isArray(v)?v:[]}catch(e){return []}})();
-const maOn = {5:true,20:true,60:false,120:false};
+const MA_N=[20,60];
+const maOn = (()=>{const v=store.get('cn_ma');const on=v==null?['20']:v.split(',');return {20:on.includes('20'),60:on.includes('60')}})();
+let mktOn = store.get('cn_mkt')!=='0';
 let coOn = store.get('cn_co')==='1';
 
 // ---------- 직접 입력한 데이터 (GitHub 저장소의 data/*.json) ----------
@@ -636,8 +655,10 @@ const chart = LightweightCharts.createChart($('chart'),{
 const candle = chart.addCandlestickSeries({priceFormat:{type:'custom',minMove:1,formatter:p=>px(p)},priceLineVisible:false});
 const volS = chart.addHistogramSeries({priceScaleId:'vol',priceFormat:{type:'volume'},lastValueVisible:false,priceLineVisible:false});
 chart.priceScale('vol').applyOptions({scaleMargins:{top:.8,bottom:0}});
+// 시장 흐름(형광펜 선): 코스피·코스닥·나스닥·S&P 500 일별 등락을 이어 붙여, 보이는 첫날을 종목 주가에 맞춤
+const mktS = chart.addLineSeries({lineWidth:8,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false});
 const maS = {};
-[5,20,60,120].forEach(n=>maS[n]=chart.addLineSeries({lineWidth:1.5,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
+MA_N.forEach(n=>maS[n]=chart.addLineSeries({lineWidth:1.5,priceLineVisible:false,lastValueVisible:false,crosshairMarkerVisible:false}));
 
 function maData(bars,n){const out=[];let sum=0;bars.forEach((b,i)=>{sum+=b.close;if(i>=n)sum-=bars[i-n].close;if(i>=n-1)out.push({time:b.time,value:sum/n});});return out}
 
@@ -647,14 +668,17 @@ function applyTheme(){
   chart.applyOptions({layout:{textColor:css('--muted')},grid:{vertLines:{color:alpha(css('--line').startsWith('#')?css('--line'):'#888888',.6)},horzLines:{color:alpha(css('--line').startsWith('#')?css('--line'):'#888888',.6)}},
     crosshair:{vertLine:{color:css('--muted'),labelBackgroundColor:css('--fg')},horzLine:{color:css('--muted'),labelBackgroundColor:css('--fg')}}});
   candle.applyOptions({upColor:up,downColor:down,borderUpColor:up,borderDownColor:down,wickUpColor:up,wickDownColor:down});
-  [5,20,60,120].forEach(n=>maS[n].applyOptions({color:css('--ma'+n),visible:maOn[n]}));
+  MA_N.forEach(n=>maS[n].applyOptions({color:css('--ma'+n),visible:maOn[n]}));
+  mktS.applyOptions({color:alpha(css('--mkt'),.32)});
   volS.setData(cur.bars.map(b=>({time:b.time,value:b.volume,color:alpha(b.close>=b.open?up:down,.35)})));
   setMarkers();
 }
 function setMarkers(){
-  const acc=css('--accent'),fg=css('--fg'),mu=css('--muted');
-  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel&&(coOn||!b.co||pinOf(cur,b))).map(b=>({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:b.co&&!pinOf(cur,b)?mu:acc,shape:'circle',size:b.co&&!pinOf(cur,b)?.5:.7}));
-  if(sel!=null){const b=cur.bars[sel];m.push({time:b.time,position:b.chg>=0?'aboveBar':'belowBar',color:fg,shape:b.chg>=0?'arrowDown':'arrowUp',text:'선택',size:1.2});}
+  const up=css('--up'),down=css('--down'),fg=css('--fg');
+  const upDay=b=>((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0;   // 갭 이벤트는 갭 방향, 나머지는 종가 등락 방향
+  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel&&(coOn||!b.co||pinOf(cur,b))).map(b=>{const u=upDay(b),faint=b.co&&!pinOf(cur,b);
+    return {time:b.time,position:u?'aboveBar':'belowBar',color:faint?alpha(u?up:down,.45):(u?up:down),shape:'circle',size:faint?.5:.7}});
+  if(sel!=null){const b=cur.bars[sel],u=upDay(b);m.push({time:b.time,position:u?'aboveBar':'belowBar',color:fg,shape:u?'arrowDown':'arrowUp',text:'선택',size:1.2});}
   m.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0);
   candle.setMarkers(m);
 }
@@ -664,7 +688,40 @@ function setRange(d){range=d;const n=cur.bars.length;chart.timeScale().setVisibl
 $('cotog').firstElementChild.setAttribute('aria-pressed',coOn);
 $('cotog').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;coOn=!coOn;store.set('cn_co',coOn?'1':'0');b.setAttribute('aria-pressed',coOn);if(cur&&cur.bars)setMarkers();});
 $('range').addEventListener('click',e=>{const b=e.target.closest('button');if(b)setRange(+b.dataset.d)});
-$('ma').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const n=+b.dataset.n;maOn[n]=!maOn[n];b.setAttribute('aria-pressed',maOn[n]);maS[n].applyOptions({visible:maOn[n]})});
+document.querySelectorAll('#ma button').forEach(b=>b.setAttribute('aria-pressed',maOn[+b.dataset.n]));
+$('ma').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const n=+b.dataset.n;maOn[n]=!maOn[n];b.setAttribute('aria-pressed',maOn[n]);maS[n].applyOptions({visible:maOn[n]});
+  store.set('cn_ma',MA_N.filter(k=>maOn[k]).join(','));});
+$('mkttog').firstElementChild.setAttribute('aria-pressed',mktOn);
+$('mkttog').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;mktOn=!mktOn;store.set('cn_mkt',mktOn?'1':'0');b.setAttribute('aria-pressed',mktOn);drawMkt();if(cur&&cur.bars)legend(sel??L());});
+function setHelp(open){$('helpbox').hidden=!open;$('helpbtn').setAttribute('aria-expanded',open);}
+$('helpbtn').addEventListener('click',()=>setHelp($('helpbox').hidden));
+if(!store.get('cn_help')){setHelp(true);store.set('cn_help','1');}   // 처음 방문 때만 펼쳐서 보여줌
+
+const MKT={}, MKT_NAME={KOSPI:'코스피',KOSDAQ:'코스닥',NASDAQ:'나스닥',NYSE:'S&P 500'};
+const mktKey=s=>MKT_NAME[s.market]?s.market:(isUS(s)?'NASDAQ':'KOSPI');
+async function loadMkt(r){
+  if(!(r in MKT)){try{const x=await fetch(`data/${r==='US'?'us':'kr'}/_market.json`,{cache:'no-cache'});MKT[r]=x.ok?((await x.json()).days||null):null;}catch(e){MKT[r]=null;}}
+  return MKT[r];
+}
+function buildMkt(s){            // 종목 캔들 날짜마다 시장 누적 지수(첫날 1), 그날 시장 등락
+  s.mkt=null;s.mktChg=null;const days=s.real&&MKT[regionOf(s)];if(!days)return;
+  const k=mktKey(s);let lv=null;
+  s.mktChg=s.bars.map(b=>{const v=(days[b.time]||{})[k];return v?v[0]:null});
+  s.mkt=s.bars.map((b,i)=>{const c=s.mktChg[i];if(c!=null)lv=lv==null?1:lv*(1+c);return lv;});
+  if(!s.mkt.some(v=>v!=null))s.mkt=null;
+}
+function drawMkt(){
+  if(!cur||!cur.bars)return;
+  const on=mktOn&&cur.mkt;mktS.applyOptions({visible:!!on});
+  if(!on){mktS.setData([]);return;}
+  const r=chart.timeScale().getVisibleLogicalRange();let f=Math.max(0,Math.ceil(r?r.from:0));
+  while(f<cur.bars.length&&cur.mkt[f]==null)f++;
+  if(f>=cur.bars.length){mktS.setData([]);return;}
+  const base=cur.bars[f].close/cur.mkt[f];
+  mktS.setData(cur.bars.map((b,i)=>cur.mkt[i]==null?null:{time:b.time,value:cur.mkt[i]*base}).filter(Boolean));
+}
+let mktRaf=0;
+chart.timeScale().subscribeVisibleLogicalRangeChange(()=>{if(mktRaf)return;mktRaf=requestAnimationFrame(()=>{mktRaf=0;drawMkt();});});
 
 const tkey=t=>typeof t==='string'?t:`${t.year}-${pad(t.month)}-${pad(t.day)}`;
 const idxOf=t=>{const i=cur.idx.get(tkey(t));return i==null?-1:i};
@@ -673,7 +730,7 @@ chart.subscribeCrosshairMove(p=>{if(!cur||!cur.bars)return;const i=p.time?idxOf(
 
 function legend(i){
   const b=cur.bars[i];
-  $('legend').innerHTML=`<span>${dlabel(i,true)}</span><span>시 <b>${px(b.open)}</b></span><span>고 <b>${px(b.high)}</b></span><span>저 <b>${px(b.low)}</b></span><span>종 <b>${px(b.close)}</b></span><span class="${cls(b.chg)}">${pct(b.chg)}</span>`;
+  $('legend').innerHTML=`<span>${dlabel(i,true)}</span><span>시 <b>${px(b.open)}</b></span><span>고 <b>${px(b.high)}</b></span><span>저 <b>${px(b.low)}</b></span><span>종 <b>${px(b.close)}</b></span><span class="${cls(b.chg)}">${pct(b.chg)}</span>${mktOn&&cur.mktChg&&cur.mktChg[i]!=null?`<span>${MKT_NAME[mktKey(cur)]} <b class="${cls(cur.mktChg[i])}">${pct(cur.mktChg[i])}</b></span>`:''}`;
 }
 
 // ---------- candle detail / news ----------
@@ -890,6 +947,9 @@ $('p-info').addEventListener('click',e=>{
   if(m){finMode=m.dataset.m;renderInfo();const n=$('p-info').querySelector(`[data-m="${finMode}"]`);if(n)n.focus();}
 });
 const SEGC=['--fg','--accent','--ma20','--ma5','--ma120'];
+const moreOpen={};   // 접어둔 칸이 다시 그려져도 펼침 상태 유지
+const moreBox=(k,label,html)=>`<details class="more" data-k="${k}"${moreOpen[k]?' open':''}><summary>${label}</summary>${html}</details>`;
+$('p-info').addEventListener('toggle',e=>{const d=e.target;if(d.matches&&d.matches('details.more'))moreOpen[d.dataset.k]=d.open;},true);
 function aboutCard(s){
   const n=notesOf(s);
   const info=s.real?s.info:null;
@@ -897,9 +957,10 @@ function aboutCard(s){
   if(n&&n.desc)body+=`<p>${esc(n.desc)}</p>`;
   if(n&&n.products&&n.products.length)body+=`<div class="chips">${n.products.map(p=>`<span>${esc(p)}</span>`).join('')}</div>`;
   if(info){
-    const rows=[['대표자',info.ceo],['설립일',info.est&&info.est.replace(/-/g,'.')],['영문명',info.eng],['업종(SEC)',info.sicd],
-      ['홈페이지',info.hm&&`<a href="${esc(info.hm)}" target="_blank" rel="noopener">${esc(info.hm.replace(/^https?:\/\//,''))} ↗</a>`]].filter(r=>r[1]);
-    if(rows.length)body+=`<dl class="metrics num" style="margin-top:4px">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd style="font-weight:500">${k==='홈페이지'?v:esc(v)}</dd></div>`).join('')}</dl>`;
+    const hm=info.hm&&`<a href="${esc(info.hm)}" target="_blank" rel="noopener">${esc(info.hm.replace(/^https?:\/\//,''))} ↗</a>`;
+    if(hm)body+=`<p class="fine" style="font-size:13px">홈페이지 ${hm}</p>`;
+    const rows=[['대표자',info.ceo],['설립일',info.est&&info.est.replace(/-/g,'.')],['영문명',info.eng],['업종(SEC)',info.sicd]].filter(r=>r[1]);
+    if(rows.length)body+=moreBox('about','회사 기본 정보',`<dl class="metrics num">${rows.map(([k,v])=>`<div><dt>${k}</dt><dd style="font-weight:500">${esc(v)}</dd></div>`).join('')}</dl>`);
   }
   if(!body)body='<p class="fine">아직 기업 개요가 없어요.</p>';
   return `<div class="card"><h2>어떤 회사인가요</h2>${body}</div>`;
@@ -995,16 +1056,17 @@ function renderInfo(){
     <div class="card"><h2>투자 지표</h2>
       <dl class="metrics num">
         <div><dt>시가총액</dt><dd>${capF(b.close*s.shares,s)}</dd></div>
-        ${isUS(s)?`<div><dt>원화 환산 주가</dt><dd>${won(b.close*FX)}원</dd></div>`:s.real?`<div><dt>상장주식수</dt><dd>${s.shares?won(s.shares)+'주':'-'}</dd></div>`:`<div><dt>외국인 지분율</dt><dd>${s.foreign.toFixed(1)}%</dd></div>`}
+        <div><dt>배당수익률</dt><dd>${s.dps!=null?(s.dps/b.close*100).toFixed(2)+'%':'-'}</dd></div>
+        <div><dt>52주 최고</dt><dd>${px(hi,s)}</dd></div>
+        <div><dt>52주 최저</dt><dd>${px(lo,s)}</dd></div>
         <div><dt>${term('PER')}</dt><dd>${per?per+'배':s.eps<0?'적자':'-'}</dd></div>
         <div><dt>${term('PBR')}</dt><dd>${pbr?pbr+'배':'-'}</dd></div>
         <div><dt>${term('EPS')}</dt><dd>${unit(s.eps,s)}</dd></div>
         <div><dt>${term('BPS')}</dt><dd>${unit(s.bps,s)}</dd></div>
+        ${isUS(s)?`<div><dt>원화 환산 주가</dt><dd>${won(b.close*FX)}원</dd></div>`:''}
         <div><dt>주당배당금</dt><dd>${unit(s.dps,s)}</dd></div>
-        <div><dt>배당수익률</dt><dd>${s.dps!=null?(s.dps/b.close*100).toFixed(2)+'%':'-'}</dd></div>
-        <div><dt>52주 최고</dt><dd>${px(hi,s)}</dd></div>
-        <div><dt>52주 최저</dt><dd>${px(lo,s)}</dd></div>
       </dl>
+      ${s.real?(s.shares?moreBox('shares',isUS(s)?'발행주식수':'상장주식수',`<p class="fine num" style="font-size:13px;margin-bottom:4px">${won(s.shares)}주</p>`):''):moreBox('foreign','외국인 지분율',`<p class="fine num" style="font-size:13px;margin-bottom:4px">${s.foreign.toFixed(1)}%</p>`)}
       ${termBox(s,b)}
       <p class="fine">${metricNote}</p>
     </div>
@@ -1068,15 +1130,17 @@ $('t-chart').onclick=()=>setTab('chart');$('t-info').onclick=()=>setTab('info');
 async function go(s){
   if(!s)return;
   try{await ensure(s);}catch(e){toast(`${s.name}: ${e.message}`);return;}
+  if(s.mkt===undefined){await loadMkt(regionOf(s));buildMkt(s);}
   cur=s;store.set('cn.code',s.code);
   region=regionOf(cur);
   renderBanner();renderWatch();renderHead();renderInfo();
   candle.applyOptions({priceFormat:{type:'custom',minMove:isUS(cur)?.01:1,formatter:p=>px(p)}});
   candle.setData(cur.bars.map(({time,open,high,low,close})=>({time,open,high,low,close})));
-  [5,20,60,120].forEach(n=>maS[n].setData(maData(cur.bars,n)));
+  MA_N.forEach(n=>maS[n].setData(maData(cur.bars,n)));
   const withNews=cur.bars.filter(b=>b.news||pinOf(cur,b));
   sel=withNews.length?withNews[withNews.length-1].i:L();
-  renderEvents();applyTheme();select(sel);setRange(range);
+  $('mkttog').hidden=!cur.mkt;$('mktname').textContent=MKT_NAME[mktKey(cur)];
+  renderEvents();applyTheme();select(sel);setRange(range);drawMkt();
 }
 (async()=>{
   await Promise.all([loadIndex(),loadOverlays()]);
