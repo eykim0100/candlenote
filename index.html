@@ -149,6 +149,23 @@ details.more summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:
 .ev-list button[aria-current="true"]{border-color:var(--fg)}
 .ev-list .k{font-weight:600}
 .ev-list .dt{color:var(--muted);font-size:12px}
+.ev-list button{max-width:250px;text-align:left}
+.ev-list .et{display:flex;gap:5px;align-items:center;max-width:100%;min-width:0;font-size:12px;color:var(--muted)}
+.ev-list .et .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.cz{flex:none;font-size:11px;font-weight:600;padding:1px 6px;border-radius:4px;background:var(--accent-soft);color:var(--accent)}
+#evsum{margin:0}
+.disc-why{font-size:12px;color:var(--muted);margin:0;background:var(--chip);border-radius:6px;padding:7px 10px;line-height:1.5}
+.disc-why b{color:var(--fg);font-weight:600;margin-right:4px}
+.after{border-top:1px solid var(--line);padding-top:14px;display:flex;flex-direction:column;gap:8px}
+.after-g{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:0}
+.after-g div{background:var(--chip);border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;gap:2px}
+.after-g dt{font-size:12px;color:var(--muted)}
+.after-g dd{margin:0;font-weight:600;font-size:15px;display:flex;flex-direction:column}
+.after-g .mk{font-size:11px;font-weight:400;color:var(--muted)}
+.after-g .yet{font-size:13px;font-weight:500;color:var(--muted)}
+.ohlc .term{font-size:13px}
+.d-top .term{margin-left:4px}
+.detail .termbox{margin-top:-4px}
 
 /* info tab */
 .info{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
@@ -283,7 +300,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
           <div class="chart-box"><div class="legend num" id="legend"></div><div id="chart"></div></div>
           <div class="hint"><span class="dot up"></span>오른 날<span class="dot down"></span>내린 날<span class="dot co"></span>시장과 같이 움직인 날 · 캔들을 누르면 그날 소식이 나와요<button class="infobtn" id="helpbtn" aria-expanded="false" aria-controls="helpbox" title="차트 보는 법">ⓘ</button></div>
           <div class="helpbox" id="helpbox" hidden>
-            <div><b>점</b>갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 빨강은 오른 날, 파랑은 내린 날이에요. 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 흐린 작은 점으로 보여요.</div>
+            <div><b>점</b>갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 빨강은 오른 날, 파랑은 내린 날이에요(한국식 색이에요. 미국 등 해외 사이트는 반대로 초록이 오름, 빨강이 내림인 경우가 많아요). 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 흐린 작은 점으로 보여요.</div>
             <div><b>이동평균선</b>최근 5일(약 일주일)·20일(약 한 달)·60일(약 석 달)·120일(약 반년) 종가의 평균을 이은 선이에요. 처음엔 20일선만 켜져 있고, 버튼으로 켜고 끌 수 있어요. 주가가 선보다 위에 있으면 최근 평균보다 비싸게, 아래에 있으면 싸게 거래되고 있다는 뜻이에요.</div>
             <div><b>시장 흐름</b>형광펜처럼 굵고 흐린 선은 이 종목이 속한 시장(코스피·코스닥·나스닥·S&amp;P 500)의 움직임이에요. 화면에 보이는 첫날을 이 종목 주가에 맞춰 그려서, 캔들이 선보다 위로 벌어지면 시장보다 더 오른 거예요.</div>
           </div>
@@ -292,6 +309,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
       </div>
       <div class="events">
         <div class="label">주요 이벤트 (최근 1년)</div>
+        <p class="fine" id="evsum" hidden></p>
         <div class="ev-list" id="evlist"></div>
         <p class="fine" id="evnote"></p>
       </div>
@@ -755,15 +773,119 @@ function searchUrl(i,q){
   return {from,to,url:`https://search.naver.com/search.naver?where=news&query=${encodeURIComponent(q)}&sort=0&pd=3&ds=${from}&de=${to}`};
 }
 function discHtml(d){return d?`<a class="tag disc" href="${esc(d.u)}" target="_blank" rel="noopener" title="${isUS(cur)?'SEC':'DART'} 공시 원문 열기">공시 · ${esc(d.t)} ↗</a>`:''}
+// ---------- 공시 쉽게 보기 (원래 제목은 그대로 두고 설명만 덧붙임) ----------
+const DISC_KR=[
+  [/결산실적공시예고/,'곧 실적을 발표하겠다고 미리 알린 공시예요.'],
+  [/잠정\)?실적|영업\(잠정\)/,'정식 보고서보다 먼저 지난 분기(또는 1년)의 매출·이익을 대략 알린 공시예요. 실적이 예상과 많이 다르면 주가가 크게 움직이기 쉬워요.'],
+  [/기업설명회|IR\)?개최/,'회사가 투자자들에게 사업과 실적을 설명하는 자리(IR)를 연다는 안내예요.'],
+  [/단일판매.?공급계약/,'큰 금액의 판매·공급 계약(수주)을 맺었다는 공시예요. 매출의 일정 비율이 넘는 큰 계약만 공시해요.'],
+  [/최대주주등소유주식변동/,'최대주주나 그 가족·계열사가 가진 주식 수가 바뀌었다는 신고예요.'],
+  [/풍문또는보도에대한해명|조회공시요구/,'언론 보도나 소문이 사실인지 회사가 밝힌 공시예요. "미확정"은 아직 정해진 게 없다는 뜻이에요.'],
+  [/유상증자또는주식관련사채등의발행결과/,'새 주식이나 주식으로 바꿀 수 있는 채권을 발행한 결과를 알린 공시예요.'],
+  [/증권신고서\(채무증권\)/,'회사채(회사가 돈을 빌리려고 발행하는 채권)를 발행하려고 낸 신고서예요.'],
+  [/증권신고서/,'주식이나 채권을 새로 발행하려고 낸 신고서예요.'],
+  [/투자설명서/,'새로 발행하는 주식·채권을 투자자에게 설명하는 서류예요.'],
+  [/사업보고서/,'1년 동안의 사업과 재무를 정리한 정식 연간 보고서예요.'],
+  [/반기보고서/,'6개월(반기) 동안의 실적과 재무를 정리한 정식 보고서예요.'],
+  [/분기보고서/,'3개월(분기) 동안의 실적과 재무를 정리한 정식 보고서예요.'],
+  [/감사보고서/,'외부 회계법인이 회사 재무제표를 검사한 결과(감사보고서)를 냈다는 공시예요.'],
+  [/의결권대리행사권유/,'주주총회에서 의결권을 대신 행사하게 해 달라고 주주들에게 요청하는 서류예요.'],
+  [/주주총회소집/,'주주총회를 열겠다는 결정·안내예요.'],
+  [/주주총회결과/,'주주총회에서 안건들이 어떻게 결정됐는지 알린 공시예요.'],
+  [/투자판단관련주요경영사항/,'투자 판단에 영향을 줄 수 있는 중요한 경영 소식(임상 결과, 큰 사업 결정 등)을 알린 공시예요.'],
+  [/기업지배구조보고서/,'이사회·주주 권리 등 회사 운영 구조를 정리한 연례 보고서예요.'],
+  [/지속가능경영보고서/,'환경·사회·지배구조(ESG) 활동을 정리한 보고서를 냈다는 안내예요.'],
+  [/기업가치제고계획/,'회사 가치를 높이기 위한 계획(배당·자사주 같은 주주환원 포함)을 스스로 밝힌 공시예요. "밸류업" 공시라고도 해요.'],
+  [/무상증자/,'새 주식을 기존 주주에게 돈을 받지 않고 나눠주는 결정이에요.'],
+  [/유상증자/,'새 주식을 발행해 돈을 받는(유상증자) 결정이에요. 주식 수가 늘어 기존 주주의 몫이 줄 수 있어요.'],
+  [/전환청구권행사/,'전환사채를 가진 투자자가 채권을 주식으로 바꿔 달라고 청구했다는 공시예요. 새 주식이 시장에 나와요.'],
+  [/전환사채|신주인수권부사채|교환사채/,'나중에 주식으로 바꿀 수 있는 채권을 발행하는 결정이에요. 주식으로 바뀌면 주식 수가 늘어날 수 있어요.'],
+  [/주식소각/,'회사가 가진 자기 주식을 없애는 결정이에요. 전체 주식 수가 줄어요.'],
+  [/자기주식취득|자기주식.*취득/,'회사가 자기 회사 주식을 사들이는 결정(또는 결과)이에요. 흔히 주주환원으로 여겨져요.'],
+  [/자기주식처분|자기주식.*처분/,'회사가 갖고 있던 자기 주식을 팔거나 임직원 등에게 나눠주는 결정(또는 결과)이에요.'],
+  [/현금.?현물배당을위한주주명부폐쇄|주주명부폐쇄|기준일설정/,'배당이나 주주총회 권리를 받을 주주를 정하는 날짜(기준일)를 알린 공시예요.'],
+  [/현금.?현물배당/,'배당금을 주기로 한 결정이에요.'],
+  [/임원.?주요주주특정증권등거래계획/,'임원이나 주요주주가 앞으로 이 회사 주식을 사거나 팔 계획을 미리 알린 보고서예요.'],
+  [/임원.?주요주주특정증권등소유상황/,'임원이나 주요주주가 가진 이 회사 주식 수가 바뀌었다는 보고예요.'],
+  [/타법인주식및출자증권(취득|양수)/,'다른 회사 주식을 사들이거나 투자하기로 한 결정이에요.'],
+  [/타법인주식및출자증권처분/,'갖고 있던 다른 회사 주식을 팔기로 한 결정이에요.'],
+  [/합병/,'다른 회사와 합치기로 한 결정이에요.'],
+  [/분할/,'회사를 둘 이상으로 나누기로 한 결정이에요.'],
+  [/영업양수|영업양도|자산양수|자산양도/,'사업이나 큰 자산을 사거나 넘기기로 한 결정이에요.'],
+  [/독립이사|사외이사/,'사외(독립)이사가 새로 뽑히거나 그만뒀다는 신고예요.'],
+  [/채무보증/,'다른 회사(주로 계열사)가 빚을 못 갚으면 대신 갚겠다고 보증한 결정이에요.'],
+  [/동일인등출자계열회사|특수관계인|내부거래|계열금융회사/,'같은 그룹 계열사나 특수관계인과의 거래를 법에 따라 알린 공시예요.'],
+  [/지급수단별.?지급기간별/,'협력업체(하도급) 대금을 어떻게, 언제 지급했는지 알리는 정기 공시예요.'],
+  [/신규시설투자/,'공장 같은 새 시설에 투자하기로 한 결정이에요.'],
+  [/중대재해/,'일하다 사람이 숨지는 등 중대한 사고가 났다는 공시예요.'],
+  [/소송/,'회사와 관련된 소송이 제기됐다는 공시예요.'],
+  [/거래처와의거래중단/,'주요 거래처와의 거래가 끊겼다는 공시예요.'],
+  [/장래사업.?경영계획|실적등에대한전망/,'앞으로의 사업·실적 목표나 전망을 회사가 밝힌 공시예요.'],
+  [/매출액또는손익구조/,'매출이나 이익이 1년 전보다 크게(30% 이상, 큰 회사는 15% 이상) 바뀌었다는 공시예요. 1년 실적을 미리 알 수 있어요.'],
+  [/생산중단/,'공장이나 생산 라인의 가동이 멈췄다는 공시예요.'],
+  [/유형자산취득/,'공장·건물·설비 같은 큰 자산을 사기로 한 결정이에요.'],
+  [/단기차입금증가/,'1년 안에 갚을 빚(단기 차입금)을 늘리기로 한 결정이에요.'],
+  [/증권발행결과/,'주식이나 채권 발행을 마친 결과를 알린 공시예요.'],
+  [/불성실공시/,'공시를 늦게 하거나 내용을 바꾸는 등 규정을 어겨 거래소가 불성실공시법인으로 지정(예고)했다는 공시예요.'],
+  [/파생상품거래손실/,'파생상품 거래에서 큰 손실이 났다는 공시예요.'],
+  [/주주총회집중일/,'여러 회사가 주주총회를 많이 여는 날에 주총을 여는 이유를 밝힌 신고예요.'],
+  [/수시공시의무관련사항/,'거래소 규정에 따라 알려야 하는 중요한 사항을 공시한 거예요.'],
+  [/기타경영사항/,'회사가 알리고 싶은 기타 경영 소식을 스스로 공시한 거예요.'],
+];
+function discWhy(d){
+  if(!d)return '';
+  const t=d.t||'';let w='';
+  if(isUS(cur)){
+    w=/^8-K/.test(t)?'8-K는 미국 회사가 중요한 일(실적 발표, 큰 계약, 임원 변동 등)이 생기면 며칠 안에 내는 수시 공시예요.'
+      :/^10-Q/.test(t)?'10-Q는 미국 회사가 분기마다 내는 정식 실적 보고서예요.':/^10-K/.test(t)?'10-K는 미국 회사가 1년에 한 번 내는 정식 연간 보고서예요.':'';
+  }else{
+    const hit=DISC_KR.find(([re])=>re.test(t));if(hit)w=hit[1];
+    if(w&&/자회사|종속회사/.test(t))w+=' 이 회사가 아니라 자회사에서 생긴 일이에요.';
+    if(/^\[(기재)?정정/.test(t))w+=(w?' ':'')+'앞서 낸 공시 내용을 고쳐서 다시 낸 거예요.';
+  }
+  return w?`<p class="disc-why"><b>공시 쉽게 보기</b>${w}</p>`:'';
+}
+
+// ---------- 그 뒤 주가 (지난 기록) ----------
+function afterHtml(i){
+  const b=cur.bars[i],n=cur.bars.length,mk=cur.mkt?MKT_NAME[mktKey(cur)]:null;
+  const cell=k=>{const j=i+k;
+    if(j>=n)return `<div><dt>${k}일 뒤</dt><dd><span class="yet">아직</span></dd></div>`;
+    const r=cur.bars[j].close/b.close-1,m=mk&&cur.mkt[i]&&cur.mkt[j]?cur.mkt[j]/cur.mkt[i]-1:null;
+    return `<div><dt>${k}일 뒤</dt><dd><span class="${cls(r)}">${pct(r,1)}</span>${m!=null?`<span class="mk">${esc(mk)} ${pct(m,1)}</span>`:''}</dd></div>`;};
+  return `<div class="after"><div class="label">그 뒤 주가 · 지난 기록</div>
+    <dl class="after-g num">${[1,5,20].map(cell).join('')}</dl>
+    <p class="fine">이날 종가에서 거래일 기준 1·5·20일 뒤 종가까지 얼마나 변했는지예요${mk?`. 작은 글씨는 같은 기간 ${esc(mk)} 변화예요`:''}. 이미 지나간 기록일 뿐, 비슷한 소식이 나오면 또 그렇게 움직인다는 뜻은 아니에요.</p></div>`;
+}
+
+// ---------- 낱말 설명 (상세 패널) ----------
+let tipOpen=null;
+const TIPS={
+  chg:{k:'등락률',d:'전날 종가보다 이날 종가가 얼마나 오르거나 내렸는지예요. ±5%를 넘으면 급등·급락으로 표시해요.',now:b=>`이날은 ${pct(b.chg)}였어요.`},
+  gap:{k:'시가 갭',d:'전날 종가와 이날 처음 거래된 가격(시가)의 차이예요. 장이 닫혀 있는 동안 나온 소식이 아침에 한꺼번에 반영되면 크게 벌어져요. ±3%를 넘으면 갭상승·갭하락으로 표시해요.',now:b=>`이날은 전날 종가보다 ${(Math.abs(b.gap)*100).toFixed(2)}% ${b.gap>=0?'높게':'낮게'} 시작했어요.`},
+  vr:{k:'20일 평균 대비',d:'이날 거래량이 최근 20거래일 평균 거래량의 몇 배인지예요. 1배면 평소만큼이고, 3배가 넘으면 평소보다 훨씬 많이 사고판 날이라 거래량 급증으로 표시해요.',now:b=>`이날은 평소의 ${b.vr.toFixed(1)}배가 거래됐어요.`},
+};
+const KIND_D={'급등':'종가가 전날보다 5% 넘게 오른 날이에요.','급락':'종가가 전날보다 5% 넘게 내린 날이에요.',
+  '갭상승':'시작 가격(시가)이 전날 종가보다 3% 넘게 높게 출발한 날이에요.','갭하락':'시작 가격(시가)이 전날 종가보다 3% 넘게 낮게 출발한 날이에요.',
+  '거래량 급증':'거래량이 최근 20일 평균의 3배를 넘은 날이에요.'};
+const CO_D='"동반"은 그날 시장 전체나 같은 업종 종목들이 다 같이 비슷하게 움직였다는 뜻이에요. 이 종목만의 소식보다 시장 분위기의 영향이 컸다고 봐요.';
+const tipBtn=(k,label)=>`<button class="term" data-tip="${k}" aria-expanded="${tipOpen===k}">${label}<span class="q">?</span></button>`;
+function tipBox(b){
+  if(!tipOpen)return '';
+  if(tipOpen==='kind'){if(!b.kind)return '';return `<div class="termbox" role="note"><b>${b.kind}${b.co?' · 동반':''}</b><span>${KIND_D[b.kind]||''}</span>${b.co?`<span>${CO_D}</span>`:''}</div>`;}
+  const T=TIPS[tipOpen];return T?`<div class="termbox" role="note"><b>${T.k}</b><span>${T.d}</span><span class="now">${T.now(b)}</span></div>`:'';
+}
+$('detail').addEventListener('click',e=>{const t=e.target.closest('[data-tip]');if(!t)return;tipOpen=tipOpen===t.dataset.tip?null:t.dataset.tip;renderDetail();});
+
 function renderDetail(){
   const b=cur.bars[sel];
-  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span class="pill ${((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>`:''}</div>
+  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span><span class="pill ${((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>${tipBtn('kind','')}</span>`:''}</div>
   <dl class="ohlc num">
     <div><dt>시가</dt><dd>${px(b.open)}</dd></div><div><dt>종가</dt><dd>${px(b.close)}</dd></div>
     <div><dt>고가</dt><dd>${px(b.high)}</dd></div><div><dt>저가</dt><dd>${px(b.low)}</dd></div>
-    <div><dt>등락률</dt><dd class="${cls(b.chg)}">${pct(b.chg)}</dd></div><div><dt>시가 갭</dt><dd class="${cls(b.gap)}">${pct(b.gap)}</dd></div>
-    <div><dt>거래량</dt><dd>${vol(b.volume)}</dd></div><div><dt>20일 평균 대비</dt><dd>${b.vr.toFixed(1)}배</dd></div>
-  </dl>`;
+    <div><dt>${tipBtn('chg','등락률')}</dt><dd class="${cls(b.chg)}">${pct(b.chg)}</dd></div><div><dt>${tipBtn('gap','시가 갭')}</dt><dd class="${cls(b.gap)}">${pct(b.gap)}</dd></div>
+    <div><dt>거래량</dt><dd>${vol(b.volume)}</dd></div><div><dt>${tipBtn('vr','20일 평균 대비')}</dt><dd>${b.vr.toFixed(1)}배</dd></div>
+  </dl>${tipBox(b)}`;
   if(cur.real){
     const s=searchUrl(sel,cur.name), pin=pinOf(cur,b);
     if(pin){
@@ -771,6 +893,7 @@ function renderDetail(){
         <div class="label">이날의 주요 뉴스</div>
         <div class="src"><span class="tag">직접 고른 기사</span>${discHtml(b.disc)}<span>${esc(pin.p||hostOf(pin.u))}</span></div>
         ${pin.t?`<h3>${esc(pin.t)}</h3>`:'<p class="fine">기사 제목은 다음 자동 갱신 때 채워져요.</p>'}
+        ${discWhy(b.disc)}
         <a class="go" href="${esc(pin.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">같은 날 다른 기사 보기 ↗</a></p>
       </div>`;
@@ -780,7 +903,7 @@ function renderDetail(){
       html+=`<div class="news">
         <div class="label">이날의 뉴스</div>
         <p class="ref-note">원인을 설명하는 기사는 찾지 못했어요.</p>
-        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>`:''}
+        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>${discWhy(b.disc)}`:''}
         <a class="go" href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a>
         <div class="ref">
           <div class="src"><span class="tag">참고 기사</span><span>${esc(n.p)} · ${esc(n.tm.slice(5).replace('-','.'))}</span></div>
@@ -794,6 +917,7 @@ function renderDetail(){
         <div class="label">이날의 주요 뉴스</div>
         <div class="src">${discHtml(b.disc)}<span>${esc(n.p)} · ${esc(n.tm.slice(5).replace('-','.'))}</span></div>
         <h3>${esc(n.t)}</h3>
+        ${discWhy(b.disc)}
         <a class="go" href="${esc(n.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine">네이버 뉴스 검색에서 자동으로 고른 기사예요. <a href="${s.url}" target="_blank" rel="noopener">같은 날 다른 기사 보기 ↗</a></p>
       </div>`;
@@ -806,14 +930,14 @@ function renderDetail(){
         <a class="go" href="${esc(b.cw.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine">그날 시장·업종 흐름을 다룬 기사 중에서 자동으로 고른 기사예요.</p>`
         :`<p class="fine">이 종목만의 소식보다 시장이나 같은 업종 전체 흐름의 영향이 컸던 날이에요. 이유를 다룬 기사는 매일 조금씩 자동으로 찾아서 채우고 있어요.</p>`}
-        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>`:''}
+        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>${discWhy(b.disc)}`:''}
         <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a></p>
       </div>`;
     } else if(b.event){
       const why=b.nb?'이날은 조건에 맞는 기사를 자동으로 찾지 못했어요.':'지난 이벤트 기사는 매일 조금씩 자동으로 찾아서 채우고 있어요.';
       html+=`<div class="news">
         <div class="label">이날의 뉴스</div>
-        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>`:''}
+        ${b.disc?`<div class="src">${discHtml(b.disc)}</div>${discWhy(b.disc)}`:''}
         <a class="go" href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a>
         <p class="fine">${why} 버튼을 누르면 그 날짜로 필터된 네이버 뉴스 검색이 열려요.</p>
       </div>`;
@@ -835,6 +959,7 @@ function renderDetail(){
   } else {
     html+=`<p class="empty">이날은 큰 움직임이 없었어요. 차트에 <span class="dot" style="vertical-align:middle"></span> 표시된 날을 누르면 그날의 뉴스를 볼 수 있어요.</p>`;
   }
+  if(b.event||pinOf(cur,b))html+=afterHtml(sel);
   if(canEdit()){
     const pin=pinOf(cur,b);
     html+=`<div class="pinbox"><div class="label">기사 고정 (편집 모드)</div>
@@ -864,6 +989,24 @@ $('detail').addEventListener('click',async e=>{
     setMarkers();renderEvents();renderDetail();
   }catch(ex){err.textContent=ex.message;t.disabled=false;}
 });
+// 이벤트 카드의 이유 태그: 원인 기사(또는 직접 고른 기사) 제목, 없으면 공시 제목의 낱말로 자동 분류
+const CAUSES=[
+  ['실적',/실적|어닝|매출|영업이익|영업익|순이익|흑자|적자|서프라이즈|가이던스|컨센서스|분기보고서|반기보고서|사업보고서|10-Q|10-K/],
+  ['수주·계약',/수주|계약|공급|납품|협약|MOU|파트너십|제휴/],
+  ['주주환원',/자사주|자기주식|배당|소각|주주환원|밸류업|기업가치제고/],
+  ['자금 조달',/유상증자|전환사채|교환사채|신주인수권|블록딜|오버행|증권신고서|주식 발행/],
+  ['신약·임상',/임상|FDA|신약|품목허가|기술이전|기술수출|라이선스/],
+  ['인수·합병',/인수|합병|M&A|매각|분할|지분 ?투자|타법인주식/],
+  ['증권가 전망',/목표가|목표주가|투자의견|리포트|커버리지/],
+  ['정책·규제',/정부|정책|규제|관세|제재|법안|금리|트럼프/],
+  ['사고·소송',/소송|화재|리콜|중대재해|압수수색|횡령|배임|해킹/],
+];
+const causeIn=t=>{const c=t&&CAUSES.find(([,re])=>re.test(t));return c?c[0]:null};
+function causeOf(b){
+  const pin=pinOf(cur,b),n=b.news&&b.news.g!=='r'?b.news:null;
+  const title=pin?pin.t:n?n.t:null;
+  return {tag:causeIn(title)||causeIn(b.disc&&b.disc.t),title};
+}
 function renderEvents(){
   const from=Math.max(0,cur.bars.length-250);
   const ev=cur.bars.filter(b=>((b.event&&!b.co)||pinOf(cur,b))&&b.i>=from).reverse();
@@ -876,8 +1019,16 @@ function renderEvents(){
     // 갭 이벤트는 갭 크기를 크게, 그날 종가 등락은 아래 작게 (이름표와 숫자 방향이 어긋나 보이지 않게)
     const main=gapK?`<span class="k ${cls(b.gap)}">${b.kind} ${pct(b.gap,1)}</span><span class="sub num">종가 <span class="${cls(b.chg)}">${pct(b.chg,1)}</span></span>`
       :`<span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span>`;
-    return `${sep}<button data-i="${b.i}" aria-current="${b.i===sel}"><span class="dt num">${dlabel(b.i,true)}${tag}</span>${main}</button>`;
+    const c=causeOf(b);
+    const why=c.tag||c.title?`<span class="et">${c.tag?`<span class="cz">${c.tag}</span>`:''}${c.title?`<span class="t">${esc(c.title)}</span>`:''}</span>`:'';
+    return `${sep}<button data-i="${b.i}" aria-current="${b.i===sel}"${c.title?` title="${esc(c.title)}"`:''}><span class="dt num">${dlabel(b.i,true)}${tag}</span>${main}${why}</button>`;
   }).join(''):'<span class="fine">최근 1년 동안 이 종목만의 큰 움직임이 없었어요.</span>';
+  // 이유별로 몇 번 움직였는지 요약 (패턴을 한눈에)
+  const cnt={};let none=0;ev.forEach(b=>{const t=causeOf(b).tag;if(t)cnt[t]=(cnt[t]||0)+1;else none++;});
+  const parts=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}번`);
+  if(none&&parts.length)parts.push(`이유 분류 안 됨 ${none}번`);
+  $('evsum').textContent=parts.length?`이유별 · ${parts.join(' · ')} (기사·공시 제목의 낱말로 자동 분류해서 틀릴 수 있어요)`:'';
+  $('evsum').hidden=!parts.length;
   $('evnote').textContent=nco?`시장·업종이 다 같이 움직인 ${nco}일은 목록에서 뺐어요. 차트 위 '동반 움직임'을 켜면 회색 점으로 보여요.`:'';
   $('evnote').hidden=!nco;
 }
