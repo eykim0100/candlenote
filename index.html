@@ -51,7 +51,12 @@ button:focus-visible,a:focus-visible,input:focus-visible{outline:2px solid var(-
 .watch .nm small{font-weight:400;font-size:11.5px;color:var(--muted);margin-left:6px}
 .watch .px{font-weight:500}
 .watch .ch{text-align:right;font-size:12px}
-.watch .none{font-size:12.5px;color:var(--muted);padding:4px 2px}
+.watch .none{font-size:12.5px;color:var(--muted);padding:4px 2px;line-height:1.5}
+.watch .why{grid-column:1/-1;font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.watch .why b{color:var(--accent);font-weight:600;margin-right:3px}
+.watch .item.faint .nm,.watch .item.faint .px{opacity:.6}
+.ltabs{display:flex}
+.ltabs button{flex:1 1 auto;padding:5px 4px;font-size:12px;white-space:nowrap}
 .star{width:30px;height:30px;border:0;background:none;border-radius:6px;color:var(--muted);display:inline-grid;place-items:center;flex:none;padding:0}
 .star:hover{background:var(--chip)}
 .star svg{width:18px;height:18px}
@@ -212,6 +217,8 @@ details.more summary{cursor:pointer;font-size:12.5px;color:var(--muted);padding:
   .watch{flex-direction:row;overflow-x:auto;gap:6px;padding-bottom:4px}
   .watch li{flex:none}
   .watch .item{width:auto;min-width:150px;border:1px solid var(--line)}
+  .watch .item{max-width:230px}
+  .ltabs button{padding:6px 4px;font-size:12.5px}
   .watch .item[aria-current="true"]{border-color:var(--accent)}
   .main{padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px 32px}
   .info{grid-template-columns:minmax(0,1fr)}
@@ -262,6 +269,12 @@ dialog.dlg p{font-size:13px;margin:6px 0}
     <div class="brand"><b>캔들노트</b><span>국내 · 해외 주식</span></div>
     <div class="seg region" id="region"><button data-r="KR">국내</button><button data-r="US">해외</button></div>
     <input id="q" class="search" type="search" placeholder="종목명 또는 코드 검색" aria-label="종목 검색">
+    <div class="seg ltabs" id="ltabs" role="tablist" aria-label="종목 목록 보기">
+      <button role="tab" data-t="fav">관심</button>
+      <button role="tab" data-t="move">큰 움직임</button>
+      <button role="tab" data-t="vol">거래량</button>
+      <button role="tab" data-t="cap">시가총액</button>
+    </div>
     <div id="lists" class="lists"></div>
     <button id="editbtn" class="editbtn" aria-pressed="false" hidden>✎ 편집 모드</button>
   </aside>
@@ -557,7 +570,7 @@ async function loadList(path){
 }
 async function loadIndex(){
   const [kr,us]=await Promise.all([loadList('data/kr/index.json').catch(()=>null),loadList('data/us/index.json').catch(()=>null)]);
-  const real=(j,r)=>j.stocks.map(x=>({code:x.code,name:x.name,market:x.market,region:r,real:true,sec:x.sector||'',last:{close:x.close,chg:x.chg},cap:x.cap}));
+  const real=(j,r)=>j.stocks.map(x=>({code:x.code,name:x.name,market:x.market,region:r,real:true,sec:x.sector||'',last:{close:x.close,chg:x.chg},cap:x.cap,day:x.day,gap:x.gap,vr:x.vr,ev:x.ev}));
   META=kr;KR_REAL=!!kr;US_META=us;US_REAL=!!us;
   if(us&&us.fx&&us.fx.rate){FX=us.fx.rate;FX_DATE=us.fx.date;}
   STOCKS=[...(kr?real(kr,'KR'):SAMPLE.filter(s=>!isUS(s))),...(us?real(us,'US'):SAMPLE.filter(isUS))];
@@ -609,8 +622,18 @@ async function ensure(s){
 const $=id=>document.getElementById(id);
 const STAR=on=>`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.3l2.6 5.5 6 .8-4.4 4.2 1.1 6L12 16.9l-5.3 2.9 1.1-6-4.4-4.2 6-.8z" fill="${on?'currentColor':'none'}" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>`;
 const isFav=c=>fav.includes(c);
-function starBtn(s){const on=isFav(s.code);return `<button class="star" data-star="${s.code}" aria-pressed="${on}" aria-label="${esc(s.name)} 자주 보는 종목 ${on?'해제':'추가'}" title="자주 보는 종목 ${on?'해제':'추가'}">${STAR(on)}</button>`}
-function item(s){const b=s.last;return `<li><button class="item" data-code="${s.code}" aria-current="${s===cur}"><span class="nm">${esc(s.name)}<small class="num">${s.code}</small></span><span class="px num">${px(b.close,s)}</span><span class="ch num ${cls(b.chg)}">${pct(b.chg)}</span></button>${starBtn(s)}</li>`}
+function starBtn(s){const on=isFav(s.code);return `<button class="star" data-star="${s.code}" aria-pressed="${on}" aria-label="${esc(s.name)} 관심 종목 ${on?'해제':'추가'}" title="관심 종목 ${on?'해제':'추가'}">${STAR(on)}</button>`}
+// 목록 한 줄 아래에 붙는 설명: 큰 움직임 → 이유 태그·기사 제목, 거래량 → 평소의 몇 배
+function whyLine(s,mode){
+  if(mode==='vol')return s.vr!=null?`<span class="why">거래량 평소의 <b class="num">${s.vr.toFixed(1)}배</b></span>`:'';
+  if(mode!=='move'||!s.ev)return '';
+  if(s.ev.co)return `<span class="why">시장·업종과 같이 움직였어요</span>`;
+  const t=s.ev.t||s.ev.d, tag=causeIn(s.ev.t)||causeIn(s.ev.d);
+  return t?`<span class="why" title="${esc(t)}">${tag?`<b>${tag}</b>`:''}${esc(t)}</span>`:'';
+}
+function item(s,mode){const b=s.last,faint=mode==='move'&&s.ev&&s.ev.co;return `<li><button class="item${faint?' faint':''}" data-code="${s.code}" aria-current="${s===cur}"><span class="nm">${esc(s.name)}<small class="num">${s.code}</small></span><span class="px num">${px(b.close,s)}</span><span class="ch num ${cls(b.chg)}">${pct(b.chg)}</span>${whyLine(s,mode)}</button>${starBtn(s)}</li>`}
+let listTab=null;   // 관심 · 큰 움직임 · 거래량 · 시가총액
+const solo=s=>s.ev&&!s.ev.co&&(Math.abs(s.last.chg)>=.05||Math.abs(s.gap||0)>=.03);   // 시장과 따로 크게 움직인 종목
 const favIn=r=>fav.map(c=>STOCKS.find(s=>s.code===c)).filter(s=>s&&regionOf(s)===r);
 function renderWatch(){
   document.querySelectorAll('#region button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===region));
@@ -621,14 +644,31 @@ function renderWatch(){
   let html;
   if(q){
     const r=inR.filter(s=>s.name.toLowerCase().includes(q)||s.code.toLowerCase().includes(q));
-    html=`<div class="group"><div class="label">검색 결과</div><ul class="watch">${r.length?r.map(item).join(''):`<li class="none">검색 결과가 없어요.${realList?(region==='KR'?' 지금은 시가총액 상위 100종목만 있어요.':' 지금은 미국 대형주와 많이 찾는 종목 '+inR.length+'개만 있어요.'):''}</li>`}</ul></div>`;
+    html=`<div class="group"><div class="label">검색 결과</div><ul class="watch">${r.length?r.map(x=>item(x)).join(''):`<li class="none">검색 결과가 없어요.${realList?(region==='KR'?' 지금은 시가총액 상위 100종목만 있어요.':' 지금은 미국 대형주와 많이 찾는 종목 '+inR.length+'개만 있어요.'):''}</li>`}</ul></div>`;
   } else {
-    const f=favIn(region), rest=inR.filter(s=>!isFav(s.code));
-    html=`<div class="group"><div class="label">자주 보는 종목 · ${f.length}/${FAV_MAX}</div><ul class="watch">${f.length?f.map(item).join(''):'<li class="none">종목의 ☆를 누르면 여기에 모여요. 최대 10개까지예요.</li>'}</ul></div>`
-      +(rest.length?`<div class="group"><div class="label">${realList?(region==='KR'?'시가총액 상위 100':'미국 대형주 · 시가총액순'):'전체 종목 (샘플)'}</div><ul class="watch">${rest.map(item).join('')}</ul></div>`:'');
+    if(!listTab)listTab=favIn(region).length?'fav':'move';   // 처음엔 관심 종목이 있으면 관심, 없으면 큰 움직임
+    const day=(inR.find(x=>x.day)||{}).day, dl=day?`${+day.slice(5,7)}.${day.slice(8)} 기준 · `:'';
+    const abs=x=>Math.abs(x.last.chg);
+    let label,list,mode=listTab;
+    if(listTab==='fav'){
+      list=favIn(region);label=`관심 종목 · ${list.length}/${FAV_MAX}`;
+    }else if(listTab==='move'){
+      const a=inR.filter(solo).sort((x,y)=>abs(y)-abs(x)), b=inR.filter(x=>!solo(x)).sort((x,y)=>abs(y)-abs(x));
+      list=[...a,...b];label=`${dl}등락률 큰 순서 · 혼자 크게 움직인 종목 먼저`;
+    }else if(listTab==='vol'){
+      list=inR.slice().sort((x,y)=>(y.vr??-1)-(x.vr??-1));label=`${dl}거래량이 평소(20일 평균)보다 많은 순서`;
+    }else{
+      list=inR;label=realList?(region==='KR'?'시가총액 상위 100':'미국 대형주 · 시가총액순'):'전체 종목 (샘플)';
+    }
+    const empty=listTab==='fav'?'<li class="none">아직 관심 종목이 없어요. 종목 이름 옆 ☆를 누르면 여기에 모여요(최대 10개). 다른 메뉴에서 골라 보세요.</li>':'<li class="none">종목이 없어요.</li>';
+    html=`<div class="group"><div class="label">${label}</div><ul class="watch">${list.length?list.map(x=>item(x,mode)).join(''):empty}</ul></div>`;
   }
+  document.querySelectorAll('#ltabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===listTab));
+  document.querySelectorAll('#ltabs button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===listTab));
+  $('ltabs').hidden=!!q;
   $('lists').innerHTML=html;
 }
+$('ltabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;listTab=b.dataset.t;renderWatch();$('lists').scrollTop=0;});
 function renderBanner(){
   const us=region==='US';
   let h;
@@ -642,13 +682,14 @@ function toast(msg){const t=$('toast');t.textContent=msg;t.hidden=false;clearTim
 function toggleFav(code){
   const s=STOCKS.find(x=>x.code===code);
   if(!isFav(code)&&favIn(regionOf(s)).length>=FAV_MAX){
-    toast(`${isUS(s)?'해외':'국내'} 자주 보는 종목은 ${FAV_MAX}개까지예요. 다른 종목의 ★를 먼저 해제해 주세요.`);return;
+    toast(`${isUS(s)?'해외':'국내'} 관심 종목은 ${FAV_MAX}개까지예요. 다른 종목의 ★를 먼저 해제해 주세요.`);return;
   }
   fav=isFav(code)?fav.filter(c=>c!==code):[...fav,code];store.set('cn.fav',JSON.stringify(fav));renderWatch();renderHead();
 }
 $('region').addEventListener('click',e=>{
   const b=e.target.closest('button');if(!b||b.dataset.r===region)return;
   region=b.dataset.r;$('q').value='';
+  if(listTab==='fav'&&!favIn(region).length)listTab='move';
   go(favIn(region)[0]||STOCKS.find(s=>regionOf(s)===region));
 });
 $('q').addEventListener('input',renderWatch);
@@ -1315,7 +1356,9 @@ async function go(s){
   await Promise.all([loadIndex(),loadOverlays()]);
   renderEditBtn();
   const saved=STOCKS.find(s=>s.code===store.get('cn.code'));
-  await go(saved||STOCKS[0]);
+  const inKR=STOCKS.filter(s=>regionOf(s)==='KR');
+  const firstMove=inKR.filter(solo).sort((x,y)=>Math.abs(y.last.chg)-Math.abs(x.last.chg))[0];
+  await go(saved||favIn('KR')[0]||firstMove||STOCKS[0]);
   if(!cur){await go(SAMPLE[0]);}
   setTab(store.get('cn.tab')==='info'?'info':'chart');
 })();

@@ -605,7 +605,7 @@ def main():
         last, prev = s["bars"][-1], s["bars"][-2]
         index.append({"code": tk, "name": s["name"], "market": s["market"], "close": last[4],
                       "chg": round(last[4] / prev[4] - 1, 5) if prev[4] else 0,
-                      "cap": round(last[4] * (s.get("shares") or 0)), "sector": s.get("sector")})
+                      "cap": round(last[4] * (s.get("shares") or 0)), "sector": s.get("sector"), **K.index_extra(s)})
     index.sort(key=lambda x: -x["cap"])
     meta.update({"updated": latest, "generated_at": dt.datetime.now(K.KST).isoformat(timespec="minutes"),
                  "count": len(index), "warnings": K.WARNINGS[-20:], "timing": timing})

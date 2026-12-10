@@ -870,6 +870,30 @@ INDEX_FILE = DATA / "_index.json"
 KR_INDEX = {"KOSPI": "^KS11", "KOSDAQ": "^KQ11"}    # 화면의 시장 흐름 선(실제 지수)용. 동반 움직임 판정은 _market.json 그대로
 
 
+def index_extra(s):
+    """종목 목록(index.json)에 넣을 마지막 날 정보: 거래량 배수(20일 평균 대비), 시가 갭, 그날 이벤트의 이유.
+    화면 왼쪽 '큰 움직임'·'거래량' 메뉴용 (종목 파일을 다 받지 않고도 줄 세우기)."""
+    bars = s.get("bars") or []
+    if len(bars) < 2:
+        return {}
+    last, prev = bars[-1], bars[-2]
+    vols = [b[5] for b in bars[-21:-1] if b[5]]
+    out = {"day": last[0], "gap": round(last[1] / prev[4] - 1, 5) if prev[4] else 0,
+           "vr": round(last[5] / (sum(vols) / len(vols)), 2) if vols and last[5] else None}
+    e = (s.get("events") or {}).get(last[0])
+    if e:
+        ev = {}
+        if e.get("co"):
+            ev["co"] = 1
+        n = e.get("n") or {}
+        if n.get("t") and n.get("g") != "r":       # 원인 기사만 (참고 기사는 이유가 아니라서 뺌)
+            ev["t"] = n["t"]
+        if (e.get("d") or {}).get("t"):
+            ev["d"] = e["d"]["t"]
+        out["ev"] = ev
+    return out
+
+
 def update_index():
     """Yahoo에서 실제 코스피·코스닥 지수 종가(최근 2년)를 받아 _index.json에 저장. 실패한 지수는 예전 값 유지."""
     out = load_json(INDEX_FILE, {})
@@ -1420,7 +1444,7 @@ def main():
         if code in top:
             index.append({"code": code, "name": s["name"], "market": s["market"], "close": last[4],
                           "chg": round(last[4] / prev[4] - 1, 5) if prev[4] else 0,
-                          "cap": last[4] * (s.get("shares") or 0)})
+                          "cap": last[4] * (s.get("shares") or 0), **index_extra(s)})
     index.sort(key=lambda x: -x["cap"])
     meta.update({"updated": latest.isoformat(), "generated_at": dt.datetime.now(KST).isoformat(timespec="minutes"),
                  "count": len(index), "warnings": WARNINGS[-20:]})
