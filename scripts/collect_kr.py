@@ -254,6 +254,75 @@ def detect_events(bars):
     return out
 
 
+# ---------------------------------------------------------------- 액면분할·분할 재상장·권리락 (주가 기준 조정)
+# 공공데이터 시세의 vs(대비)는 '그날의 기준가' 대비라서, 종가 - vs = 기준가.
+# 기준가가 전날 종가와 다르면 그날 주가 단위가 바뀐 것 → 그 전 가격을 같은 비율로 맞춤.
+ADJ_LIMIT = 0.305      # 국내 가격제한폭(±30%)을 넘은 날만 다시 확인 (평소 날은 오늘 시세의 vs로 바로 확인)
+
+
+def base_factor(row, prev_close):
+    c, vs = to_int(row.get("clpr")), to_int(row.get("vs"))
+    if not c or vs is None or not prev_close:
+        return None
+    base = c - vs
+    if base <= 0:
+        return None
+    f = base / prev_close
+    return f if abs(f - 1) > 0.015 else None
+
+
+def note_adjust(s, d, f, prev_close, sh_before, sh_after):
+    sr = (sh_after / sh_before) if sh_before and sh_after else None
+    s.setdefault("adj", {})[d] = {"f": round(f, 6), "p": prev_close, "sr": round(sr, 4) if sr else None}
+    log(f"   ✂️ {s.get('name')} {d} 주가 기준 조정 ×{f:.4f}" + (f" (주식 수 ×{sr:.2f})" if sr else ""))
+
+
+def find_adjust(code, s, bars, row, old_shares):
+    """오늘 시세의 기준가 확인 + 예전에 ±30%를 넘은 날 한 번씩 다시 확인."""
+    adj, chk = s.setdefault("adj", {}), set(s.get("adj_chk") or [])
+    dates = [b[0] for b in bars]
+    d = iso(row["basDt"])
+    if d in dates and d not in adj:
+        i = dates.index(d)
+        if i:
+            f = base_factor(row, bars[i - 1][4])
+            if f:
+                note_adjust(s, d, f, bars[i - 1][4], old_shares, to_int(row.get("lstgStCnt")))
+    for i in range(1, len(bars)):
+        d, p, c = bars[i][0], bars[i - 1][4], bars[i][4]
+        if d in adj or d in chk or not p or abs(c / p - 1) <= ADJ_LIMIT:
+            continue
+        rows = [r for r in price_all(likeSrtnCd=code, beginBasDt=ymd(dt.date.fromisoformat(bars[i - 1][0])),
+                                     endBasDt=ymd(dt.date.fromisoformat(d) + dt.timedelta(days=1))) if code_of(r) == code]
+        by = {iso(r["basDt"]): r for r in rows}
+        f = base_factor(by[d], p) if d in by else None
+        if f:
+            note_adjust(s, d, f, p, to_int((by.get(bars[i - 1][0]) or {}).get("lstgStCnt")), to_int(by[d].get("lstgStCnt")))
+        else:
+            chk.add(d)
+    if chk:
+        s["adj_chk"] = sorted(chk)
+    if not adj:
+        s.pop("adj", None)
+
+
+def apply_adjust(s, bars):
+    """bars(오래된 순)에 조정 비율을 적용. 이미 맞춘 가격은 다시 건드리지 않음(전날 종가가 원래 값일 때만)."""
+    adj = s.get("adj") or {}
+    for d in sorted(adj):
+        a = adj[d]
+        idx = next((i for i, b in enumerate(bars) if b[0] == d), None)
+        if not idx or bars[idx - 1][4] != a["p"]:
+            continue
+        f, sr = a["f"], a.get("sr")
+        share = bool(sr and abs(sr * f - 1) < 0.06)    # 주식 수가 같은 비율로 바뀜(분할·무상증자) → 거래량도 맞춤
+        for b in bars[:idx]:
+            b[1], b[2], b[3], b[4] = (round(x * f) for x in b[1:5])
+            if share:
+                b[5] = round(b[5] / f)
+    return bars
+
+
 # ---------------------------------------------------------------- DART
 def dart(path, **params):
     params["crtfc_key"] = KEY_DART
@@ -891,7 +960,35 @@ def index_extra(s):
         if (e.get("d") or {}).get("t"):
             ev["d"] = e["d"]["t"]
         out["ev"] = ev
+    if (s.get("adj") or {}).get(last[0]):           # 액면분할 등으로 1주 가격 기준이 바뀐 날
+        out.setdefault("ev", {})["adj"] = 1
     return out
+
+
+def write_days(stocks, path, sector_fn, keep=260, week=10):
+    """화면용 날짜별 요약 파일 (_days.json).
+    s: 종목마다 이름·업종·날짜별 종가 등락(0.01% 단위) → '같은 날 같은 업종' 표시용
+    w: 최근 week거래일의 이벤트 [날짜, 코드, 등락, 갭, 동반여부, 원인 기사 제목, 공시 제목] → '이번 주 정리'용"""
+    dates = sorted({b[0] for s in stocks.values() for b in s["bars"]})[-keep:]
+    pos = {d: i for i, d in enumerate(dates)}
+    recent = set(dates[-week:])
+    out = {"d": dates, "s": {}, "w": []}
+    for code, s in stocks.items():
+        bars = s["bars"]
+        c = [None] * len(dates)
+        for i in range(1, len(bars)):
+            if bars[i][0] in pos and bars[i - 1][4]:
+                c[pos[bars[i][0]]] = round((bars[i][4] / bars[i - 1][4] - 1) * 10000)
+        out["s"][code] = {"n": s.get("name"), "k": sector_fn(s) or "", "c": c}
+        idx = {b[0]: i for i, b in enumerate(bars)}
+        for d in sorted(detect_events(bars) & recent):
+            chg, gap = event_move(bars, idx[d])
+            e = (s.get("events") or {}).get(d) or {}
+            n = e.get("n") or {}
+            out["w"].append([d, code, round(chg, 5), round(gap, 5), 1 if e.get("co") else 0,
+                             n.get("t") if n.get("g") != "r" else None, (e.get("d") or {}).get("t"),
+                             1 if (s.get("adj") or {}).get(d) else 0])
+    save_json(path, out)
 
 
 def update_index():
@@ -1269,10 +1366,16 @@ def main():
             warn(f"{row['itmsNm']} 과거 시세: {e}")
         b = row_to_bar(row)
         bars[b[0]] = b
+        blist = [bars[k] for k in sorted(bars)]
+        try:
+            find_adjust(code, s, blist, row, s.get("shares"))
+        except Exception as e:
+            warn(f"{row['itmsNm']} 주가 기준 조정 확인: {e}")
+        apply_adjust(s, blist)
         s.update({
             "code": code, "name": row.get("itmsNm"), "market": row.get("mrktCtg"),
             "shares": to_int(row.get("lstgStCnt")), "isin": row.get("isinCd"),
-            "bars": [bars[k] for k in sorted(bars)][-KEEP_BARS:],
+            "bars": blist[-KEEP_BARS:],
         })
         if code in top:
             s["last_top"] = TODAY.isoformat()
@@ -1446,6 +1549,10 @@ def main():
                           "chg": round(last[4] / prev[4] - 1, 5) if prev[4] else 0,
                           "cap": last[4] * (s.get("shares") or 0), **index_extra(s)})
     index.sort(key=lambda x: -x["cap"])
+    try:
+        write_days(stocks, DATA / "_days.json", sector_of)
+    except Exception as err:
+        warn(f"날짜별 요약: {err}")
     meta.update({"updated": latest.isoformat(), "generated_at": dt.datetime.now(KST).isoformat(timespec="minutes"),
                  "count": len(index), "warnings": WARNINGS[-20:]})
     save_json(DATA / "_meta.json", meta)

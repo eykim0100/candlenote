@@ -261,6 +261,30 @@ dialog.dlg ol{padding-left:18px;margin:8px 0;font-size:13px;display:flex;flex-di
 dialog.dlg p{font-size:13px;margin:6px 0}
 .err{color:var(--up);font-size:12.5px}
 
+.hint .lg{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
+#cotog button{white-space:nowrap}
+.evsum-none{opacity:.7;font-size:11px}
+.pill.adj{background:var(--chip);color:var(--fg)}
+.cz.adj{background:var(--chip);color:var(--muted)}
+.cz.fl{background:var(--chip);color:var(--fg)}
+.flow{margin-top:12px;padding:10px 12px;border-radius:8px;background:var(--chip);font-size:12.5px;display:flex;flex-direction:column;gap:4px}
+.flow .label{margin:0 0 2px}
+.flow .peers{color:var(--muted)}
+.flow .fine{margin:2px 0 0}
+.sharerow{margin-top:10px}
+.weekbtn{width:100%;margin:8px 0 2px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);font-size:13px;font-weight:600;text-align:left;cursor:pointer}
+.weekbtn small{font-weight:400;color:var(--muted);margin-left:4px}
+dialog.dlg.wide{width:min(640px,calc(100% - 24px));max-height:calc(100vh - 48px);overflow:auto}
+.wk-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.wk-head h2{margin:0}
+.wk{list-style:none;margin:10px 0;padding:0;display:flex;flex-direction:column;gap:6px}
+.wk button{width:100%;display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 10px;align-items:baseline;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--fg);text-align:left;cursor:pointer;font-size:13.5px}
+.wk button:hover{border-color:var(--fg)}
+.wk .rk{color:var(--muted);font-weight:600}
+.wk .nm small{color:var(--muted);margin-left:6px;font-size:12px}
+.wk .why{grid-column:2/4;color:var(--muted);font-size:12px;display:flex;gap:5px;align-items:center;min-width:0}
+.wk .why .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.row-end{display:flex;justify-content:flex-end;margin-top:8px}
 </style>
 </head>
 <body>
@@ -268,6 +292,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
   <aside class="side">
     <div class="brand"><b>캔들노트</b><span>국내 · 해외 주식</span></div>
     <div class="seg region" id="region"><button data-r="KR">국내</button><button data-r="US">해외</button></div>
+    <button id="weekbtn" class="weekbtn">이번 주 정리<small>혼자 크게 움직인 종목 10</small></button>
     <input id="q" class="search" type="search" placeholder="종목명 또는 코드 검색" aria-label="종목 검색">
     <div class="seg ltabs" id="ltabs" role="tablist" aria-label="종목 목록 보기">
       <button role="tab" data-t="fav">관심</button>
@@ -279,6 +304,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
     <button id="editbtn" class="editbtn" aria-pressed="false" hidden>✎ 편집 모드</button>
   </aside>
   <dialog id="editdlg" class="dlg"></dialog>
+  <dialog id="weekdlg" class="dlg wide" aria-label="이번 주 정리"></dialog>
 
   <main class="main">
     <div class="banner" id="banner">큰 움직임이 있었던 날의 뉴스·공시를 캔들 위에서 보여줘요. 시세·재무는 공공데이터·DART·SEC 등 공개 자료로 매일 갱신돼요. <b>투자 권유가 아니에요.</b></div>
@@ -311,7 +337,7 @@ dialog.dlg p{font-size:13px;margin:6px 0}
             </div>
           </div>
           <div class="chart-box"><div class="legend num" id="legend"></div><div id="chart"></div></div>
-          <div class="hint"><span class="dot up"></span>오른 날<span class="dot down"></span>내린 날<span class="dot co"></span>시장과 같이 움직인 날 · 캔들을 누르면 그날 소식이 나와요<button class="infobtn" id="helpbtn" aria-expanded="false" aria-controls="helpbox" title="차트 보는 법">ⓘ</button></div>
+          <div class="hint"><span class="lg"><span class="dot up"></span>오른 날</span><span class="lg"><span class="dot down"></span>내린 날</span><span class="lg"><span class="dot co"></span>시장과 같이 움직인 날</span><span>· 캔들을 누르면 그날 소식이 나와요</span><button class="infobtn" id="helpbtn" aria-expanded="false" aria-controls="helpbox" title="차트 보는 법">ⓘ</button></div>
           <div class="helpbox" id="helpbox" hidden>
             <div><b>점</b>갭 ±3%, 등락 ±5%, 거래량이 20일 평균의 3배를 넘은 날이에요. 빨강은 오른 날, 파랑은 내린 날이에요(한국식 색이에요. 미국 등 해외 사이트는 반대로 초록이 오름, 빨강이 내림인 경우가 많아요). 시장·업종이 다 같이 움직인 날은 '동반 움직임'을 켜면 흐린 작은 점으로 보여요.</div>
             <div><b>이동평균선</b>최근 5일(약 일주일)·20일(약 한 달)·60일(약 석 달)·120일(약 반년) 종가의 평균을 이은 선이에요. 처음엔 20일선만 켜져 있고, 버튼으로 켜고 끌 수 있어요. 주가가 선보다 위에 있으면 최근 평균보다 비싸게, 아래에 있으면 싸게 거래되고 있다는 뜻이에요.</div>
@@ -581,14 +607,58 @@ function finMissingWhy(s,d){
   if(/^64[12]/.test(ind)||/인프라|리츠|REIT/i.test(s.name))return '투자회사(펀드)라 DART에 매출·영업이익 같은 일반 회사용 재무제표가 없어요. 그래서 실적과 PER·EPS를 보여줄 수 없어요.';
   return 'DART에서 재무제표를 받지 못해 PER·EPS를 계산하지 못했어요.';
 }
+// ---------- 액면분할·분할 재상장·권리락: 1주 가격 기준이 바뀐 날 ----------
+// 수집기가 공공데이터 기준가로 확인해서 이전 가격을 이미 맞춰 둔 날은 d.adj에 있음 → 표시만.
+// 아직 확인 전인 날(국내 ±30% 제한폭을 넘음): 거래 정지 뒤 2·5·10배처럼 딱 떨어지게 바뀌었으면 분할로 보고 여기서 맞춤.
+const ADJ_R=[2,5,10,20,25,50];
+function adjustBars(raw,adj,kr){
+  const marks={};
+  for(const d in adj||{})marks[d]={f:adj[d].f,sr:adj[d].sr};
+  if(!kr)return marks;
+  for(let i=1;i<raw.length;i++){
+    const d=raw[i][0],p=raw[i-1][4],c=raw[i][4];
+    if(marks[d]||!p||Math.abs(c/p-1)<=.305)continue;
+    const halt=raw.slice(Math.max(0,i-5),i).some(b=>!b[5]);
+    const r=halt?ADJ_R.filter(k=>Math.abs(c*k/p-1)<=.3).sort((a,b)=>Math.abs(Math.log(a*c/p))-Math.abs(Math.log(b*c/p)))[0]:null;
+    if(r){for(let j=0;j<i;j++){const b=raw[j];for(let k=1;k<5;k++)b[k]/=r;b[5]=Math.round(b[5]*r);}marks[d]={f:1/r,sr:r,est:1};}
+    else marks[d]={unk:1};
+  }
+  return marks;
+}
+function markAdj(s,b,m){
+  const t=`${(b.news&&b.news.t)||''} ${(b.disc&&b.disc.t)||''}`;
+  const r=m.f?1/m.f:null, share=!!(m.sr&&m.f&&Math.abs(m.sr*m.f-1)<.06);
+  const halt=s.bars.slice(Math.max(0,b.i-5),b.i).some(x=>!x.volume);
+  let k;
+  if(m.unk)k='기준가 변경';
+  else if(share&&r>=1.5&&Math.abs(r-Math.round(r))<.03*r&&!/무상/.test(t))k='액면분할';
+  else if(share&&r<.67)k='액면병합';
+  else if(share||/무상증자|권리락/.test(t))k='권리락';
+  else if(/분할/.test(t)||halt)k='분할 재상장';
+  else k='기준가 변경';
+  b.adj={k,r:r?(r>=1?Math.round(r):Math.round(1/r)):null,est:!!m.est,unk:!!m.unk};
+  b.event=true;b.kind=k;b.co=null;b.cw=null;
+}
+function adjHtml(b){
+  const a=b.adj,n=a.r,ch=pct(b.chg,1),tail=`이날 등락률 ${ch}는 새 기준 가격과 비교한 값이에요.`;
+  const p=a.k==='액면분할'?`1주를 ${n}주로 나눈 날이에요(액면분할). 주식 수가 ${n}배가 되면서 1주 가격이 1/${n}로 낮아진 것이라, 주가가 폭락하거나 회사 가치가 줄어든 게 아니에요. 차트는 그 전 가격을 ${n}로 나눠서 이어지게 맞췄어요. ${tail}`
+    :a.k==='액면병합'?`${n}주를 1주로 합친 날이에요(액면병합). 1주 가격이 높아졌지만 회사 가치가 늘어난 건 아니에요. 차트는 그 전 가격을 같은 비율로 맞췄어요. ${tail}`
+    :a.k==='권리락'?`무상증자 등으로 주식 수가 늘어 1주 가격 기준이 낮아진 날이에요(권리락). 회사 가치가 줄어든 게 아니라 같은 가치를 더 많은 주식이 나눠 가진 거예요. 차트는 그 전 가격을 새 기준에 맞췄어요. ${tail}`
+    :a.k==='분할 재상장'?`회사를 나눈 뒤(인적분할 등) 거래가 다시 시작된 날이에요. 떨어져 나간 회사 몫만큼 1주 가격 기준이 바뀌어서, 차트는 그 전 가격을 새 기준에 맞췄어요. ${tail}`
+    :a.unk?`분할·증자 같은 일로 1주 가격의 기준이 바뀐 날로 보여요. 그래서 이날 등락률(${ch})은 실제로 벌거나 잃은 비율과 달라요. 다음 자동 갱신 때 그 전 가격을 새 기준에 맞춰 고쳐요.`
+    :`1주 가격의 기준이 바뀐 날이에요. 차트는 그 전 가격을 새 기준에 맞췄어요. ${tail}`;
+  return `<div class="news"><div class="label">주가 단위 조정</div><p>${p}</p>${a.est?'<p class="fine">거래 정지 뒤 가격이 딱 떨어지는 비율로 바뀐 것을 보고 자동으로 판단했어요.</p>':''}</div>`;
+}
 async function ensure(s){
   if(s.bars||!s.real)return;
   const r=await fetch(`data/${isUS(s)?'us':'kr'}/${s.code}.json`,{cache:'no-cache'});
   if(!r.ok)throw new Error('데이터 파일을 불러오지 못했어요');
   const d=await r.json();
-  s.bars=stats(d.bars.map(([time,open,high,low,close,volume])=>({time,open,high,low,close,volume})));
+  const raw=d.bars.map(b=>b.slice()), marks=adjustBars(raw,d.adj,!isUS(s));
+  s.bars=stats(raw.map(([time,open,high,low,close,volume])=>({time,open,high,low,close,volume})));
   const ev=d.events||{};
   s.bars.forEach(b=>{const e=ev[b.time];b.news=e&&e.n||null;b.disc=e&&e.d||null;b.nb=!!(e&&e.nb);b.co=e&&e.co||null;b.cw=e&&e.cw||null;});
+  s.bars.forEach(b=>{if(marks[b.time])markAdj(s,b,marks[b.time]);});
   s.shares=d.shares||0; s.info=d.info||null; s.notesFile=d.notes||null;
   const f=d.fin, T=v=>v==null?null:v/(isUS(s)?1e9:1e12);   // 국내 조 원, 해외 십억 달러
   s.fin2=f?{fs:f.fs,y:(f.y||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),q:(f.q||[]).map(x=>({l:x.l,r:T(x.r),o:T(x.o)})).reverse(),niYear:f.ni_year}:null;
@@ -627,13 +697,14 @@ function starBtn(s){const on=isFav(s.code);return `<button class="star" data-sta
 function whyLine(s,mode){
   if(mode==='vol')return s.vr!=null?`<span class="why">거래량 평소의 <b class="num">${s.vr.toFixed(1)}배</b></span>`:'';
   if(mode!=='move'||!s.ev)return '';
+  if(s.ev.adj)return `<span class="why"><b>주가 단위 조정</b>분할·증자로 1주 가격 기준이 바뀐 날</span>`;
   if(s.ev.co)return `<span class="why">시장·업종과 같이 움직였어요</span>`;
-  const t=s.ev.t||s.ev.d, tag=causeIn(s.ev.t)||causeIn(s.ev.d);
+  const t=s.ev.t||s.ev.d, tag=causeT(s.ev.t,s.name)||causeIn(s.ev.d);
   return t?`<span class="why" title="${esc(t)}">${tag?`<b>${tag}</b>`:''}${esc(t)}</span>`:'';
 }
 function item(s,mode){const b=s.last,faint=mode==='move'&&s.ev&&s.ev.co;return `<li><button class="item${faint?' faint':''}" data-code="${s.code}" aria-current="${s===cur}"><span class="nm">${esc(s.name)}<small class="num">${s.code}</small></span><span class="px num">${px(b.close,s)}</span><span class="ch num ${cls(b.chg)}">${pct(b.chg)}</span>${whyLine(s,mode)}</button>${starBtn(s)}</li>`}
 let listTab=null;   // 관심 · 큰 움직임 · 거래량 · 시가총액
-const solo=s=>s.ev&&!s.ev.co&&(Math.abs(s.last.chg)>=.05||Math.abs(s.gap||0)>=.03);   // 시장과 따로 크게 움직인 종목
+const solo=s=>s.ev&&!s.ev.co&&!s.ev.adj&&(Math.abs(s.last.chg)>=.05||Math.abs(s.gap||0)>=.03);   // 시장과 따로 크게 움직인 종목
 const favIn=r=>fav.map(c=>STOCKS.find(s=>s.code===c)).filter(s=>s&&regionOf(s)===r);
 function renderWatch(){
   document.querySelectorAll('#region button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.r===region));
@@ -695,7 +766,7 @@ $('region').addEventListener('click',e=>{
 $('q').addEventListener('input',renderWatch);
 document.addEventListener('click',e=>{
   const st=e.target.closest('[data-star]');if(st){toggleFav(st.dataset.star);return;}
-  const b=e.target.closest('.item');if(b)go(STOCKS.find(s=>s.code===b.dataset.code));
+  const b=e.target.closest('.item');if(b)go(STOCKS.find(s=>s.code===b.dataset.code),{push:true});
 });
 
 function renderHead(){
@@ -739,7 +810,7 @@ function applyTheme(){
 function setMarkers(){
   const up=css('--up'),down=css('--down'),fg=css('--fg');
   const upDay=b=>((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0;   // 갭 이벤트는 갭 방향, 나머지는 종가 등락 방향
-  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel&&(coOn||!b.co||pinOf(cur,b))).map(b=>{const u=upDay(b),faint=b.co&&!pinOf(cur,b);
+  const m=cur.bars.filter(b=>(b.event||pinOf(cur,b))&&b.i!==sel&&(coOn||!b.co||pinOf(cur,b))).map(b=>{if(b.adj)return {time:b.time,position:'aboveBar',color:alpha(fg,.5),shape:'square',size:.7};const u=upDay(b),faint=b.co&&!pinOf(cur,b);
     return {time:b.time,position:u?'aboveBar':'belowBar',color:faint?alpha(u?up:down,.45):(u?up:down),shape:'circle',size:faint?.5:.7}});
   if(sel!=null){const b=cur.bars[sel],u=upDay(b);m.push({time:b.time,position:u?'aboveBar':'belowBar',color:fg,shape:u?'arrowDown':'arrowUp',text:'선택',size:1.2});}
   m.sort((a,b)=>a.time<b.time?-1:a.time>b.time?1:0);
@@ -805,8 +876,10 @@ function legend(i){
 }
 
 // ---------- candle detail / news ----------
+const hashFor=i=>'#'+cur.code+(i!=null&&cur.bars[i]?'/'+cur.bars[i].time:'');
+function setHash(push){if(!cur||!cur.real)return;const h=hashFor(sel);if(location.hash===h)return;try{history[push?'pushState':'replaceState'](null,'',h)}catch(e){}}
 function select(i,scroll){
-  sel=i; setMarkers(); renderDetail(); legend(i);
+  sel=i; setMarkers(); renderDetail(); legend(i); setHash(false);
   document.querySelectorAll('#evlist button').forEach(b=>b.setAttribute('aria-current',+b.dataset.i===i));
   if(scroll){const r=chart.timeScale().getVisibleLogicalRange();if(r&&(i<r.from+3||i>r.to-3)){const w=r.to-r.from;chart.timeScale().setVisibleLogicalRange({from:i-w/2,to:i+w/2});}}
 }
@@ -910,7 +983,10 @@ const TIPS={
 };
 const KIND_D={'급등':'종가가 전날보다 5% 넘게 오른 날이에요.','급락':'종가가 전날보다 5% 넘게 내린 날이에요.',
   '갭상승':'시작 가격(시가)이 전날 종가보다 3% 넘게 높게 출발한 날이에요.','갭하락':'시작 가격(시가)이 전날 종가보다 3% 넘게 낮게 출발한 날이에요.',
-  '거래량 급증':'거래량이 최근 20일 평균의 3배를 넘은 날이에요.'};
+  '거래량 급증':'거래량이 최근 20일 평균의 3배를 넘은 날이에요.',
+  '액면분할':'1주를 여러 주로 나눠 1주 가격이 낮아진 날이에요. 회사 가치는 그대로예요.','액면병합':'여러 주를 1주로 합쳐 1주 가격이 높아진 날이에요. 회사 가치는 그대로예요.',
+  '권리락':'무상증자 등으로 주식 수가 늘어 1주 가격 기준이 낮아진 날이에요.','분할 재상장':'회사를 나눈 뒤 거래가 다시 시작된 날이에요. 떨어져 나간 회사 몫만큼 가격 기준이 바뀌어요.',
+  '기준가 변경':'분할·증자 같은 일로 1주 가격의 기준이 바뀐 날이에요.'};
 const CO_D='"동반"은 그날 시장 전체나 같은 업종 종목들이 다 같이 비슷하게 움직였다는 뜻이에요. 이 종목만의 소식보다 시장 분위기의 영향이 컸다고 봐요.';
 const tipBtn=(k,label)=>`<button class="term" data-tip="${k}" aria-expanded="${tipOpen===k}">${label}<span class="q">?</span></button>`;
 function tipBox(b){
@@ -922,7 +998,7 @@ $('detail').addEventListener('click',e=>{const t=e.target.closest('[data-tip]');
 
 function renderDetail(){
   const b=cur.bars[sel];
-  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span><span class="pill ${((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>${tipBtn('kind','')}</span>`:''}</div>
+  let html=`<div class="d-top"><span class="d-date">${dlabel(sel)}</span>${b.kind?`<span><span class="pill ${b.adj?'adj':((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0?'up':'down'}">${b.kind}${b.co?' · 동반':''}</span>${tipBtn('kind','')}</span>`:''}</div>
   <dl class="ohlc num">
     <div><dt>시가</dt><dd>${px(b.open)}</dd></div><div><dt>종가</dt><dd>${px(b.close)}</dd></div>
     <div><dt>고가</dt><dd>${px(b.high)}</dd></div><div><dt>저가</dt><dd>${px(b.low)}</dd></div>
@@ -931,7 +1007,10 @@ function renderDetail(){
   </dl>${tipBox(b)}`;
   if(cur.real){
     const s=searchUrl(sel,cur.name), pin=pinOf(cur,b);
-    if(pin){
+    if(b.adj){
+      html+=adjHtml(b)+`<div class="news">${b.disc?`<div class="src">${discHtml(b.disc)}</div><p class="fine">같은 날 나온 공시예요. 주가 단위가 바뀐 것과는 관계없을 수 있어요.</p>`:''}
+        <p class="fine"><a href="${s.url}" target="_blank" rel="noopener">${s.from}~${s.to} 뉴스 검색 ↗</a></p></div>`;
+    } else if(pin){
       html+=`<div class="news">
         <div class="label">이날의 주요 뉴스</div>
         <div class="src"><span class="tag">직접 고른 기사</span>${discHtml(b.disc)}<span>${esc(pin.p||hostOf(pin.u))}</span></div>
@@ -1002,7 +1081,9 @@ function renderDetail(){
   } else {
     html+=`<p class="empty">이날은 큰 움직임이 없었어요. 차트에 <span class="dot" style="vertical-align:middle"></span> 표시된 날을 누르면 그날의 뉴스를 볼 수 있어요.</p>`;
   }
+  if(cur.real&&b.event&&!b.co&&!b.adj&&!causeOf(b).title)html+=flowHtml(sel);
   if(b.event||pinOf(cur,b))html+=afterHtml(sel);
+  if(cur.real)html+=`<p class="fine sharerow"><button class="linkbtn" id="copylink">이 종목·이 날짜 링크 복사</button></p>`;
   if(canEdit()){
     const pin=pinOf(cur,b);
     html+=`<div class="pinbox"><div class="label">기사 고정 (편집 모드)</div>
@@ -1046,10 +1127,58 @@ const CAUSES=[
   ['사고·소송',/^(?!.*(수혜|반사이익)).*(소송|화재|리콜|중대재해|압수수색|횡령|배임|해킹)/],
 ];
 const causeIn=t=>{const c=t&&CAUSES.find(([,re])=>re.test(t));return c?c[0]:null};
+// 기사 제목에 여러 회사가 나오면(예: "에스피지 주가 6% 상승·레인보우로보틱스 강세…배당 150원 결정")
+// 제목을 · … , 로 나눠서 이 종목 이야기인 조각에서만 낱말을 찾음
+const nrm=x=>String(x||'').replace(/\s+/g,'').toLowerCase();
+var OTHER_N=null;
+// 다른 회사의 주가 움직임을 말하는 조각(예: "에스피지 주가 6% 상승", "SK하이닉스 8%대 하락")은 이 종목 이유에서 뺌
+const LEAD_MOVE=/주가\s*[\d.]+%|[\d.]+%\s*(대\s*)?(상승|하락|강세|약세|급등|급락)/;
+const MOVE_AFTER=/^(주가)?([\d.]+%(대)?(상승|하락|강세|약세|급등|급락|폭등|폭락|↑|↓|$)|상승|하락|강세|약세|급등|급락|↑|↓)/;
+function causeT(t,name){
+  if(!t)return null;
+  const nm=nrm(name);
+  const parts=t.split(/\s*(?:·|ㆍ|…|⋯|‥|\.\.\.|,(?!\d))\s*/).filter(Boolean);
+  const has=parts.map(p=>nrm(p).includes(nm));
+  if(!nm||!has.some(Boolean))return causeIn(t);                      // 제목에 이 종목 이름이 없으면 제목 전체
+  if(!has[0]&&LEAD_MOVE.test(parts[0])&&!/(에|에도|속|탓|덕)\s/.test(parts[0]))return causeIn(parts.filter((p,k)=>has[k]).join(' '));   // 다른 회사 움직임으로 시작 → 이 종목 이름이 든 조각만
+  if(!OTHER_N)OTHER_N=STOCKS.map(x=>nrm(x.name)).filter(x=>x.length>=2);
+  const otherMove=p=>{const n=nrm(p),o=OTHER_N.find(o=>o!==nm&&n.startsWith(o));return !!o&&MOVE_AFTER.test(n.slice(o.length));};
+  return causeIn(parts.filter((p,k)=>has[k]||!otherMove(p)).join(' '));
+}
+// ---------- 같은 날 같은 업종 (data/*/_days.json) ----------
+const DAYS={};
+async function loadDays(r){
+  if(r in DAYS)return;DAYS[r]=null;
+  try{const x=await fetch(`data/${r.toLowerCase()}/_days.json`,{cache:'no-cache'});if(!x.ok)return;const j=await x.json();j.pos=new Map(j.d.map((d,i)=>[d,i]));DAYS[r]=j;}catch(e){}
+}
+const dirOf=b=>((b.kind==='갭상승'||b.kind==='갭하락')?b.gap:b.chg)>=0?1:-1;
+function flowOf(code,r,time,dir){
+  const D=DAYS[r];if(!D)return null;const me=D.s[code];if(!me||!me.k)return null;
+  const i=D.pos.get(time);if(i==null)return null;
+  const peers=Object.entries(D.s).filter(([c,v])=>c!==code&&v.k===me.k&&v.c[i]!=null).map(([c,v])=>({name:v.n,chg:v.c[i]/1e4}));
+  if(peers.length<2)return null;
+  const same=peers.filter(p=>p.chg*dir>0),avg=peers.reduce((a,p)=>a+p.chg,0)/peers.length;
+  return {sec:me.k,n:peers.length,same:same.length,avg,top:same.sort((a,b)=>Math.abs(b.chg)-Math.abs(a.chg)).slice(0,3),
+    with:same.length/peers.length>=.6&&avg*dir>=.01};
+}
+const flowText=(f,dir)=>`${f.sec} ${f.n}종목 중 ${f.same}개 같이 ${dir>0?'상승':'하락'}`;
+function flowHtml(i){
+  const b=cur.bars[i],dir=dirOf(b),f=flowOf(cur.code,regionOf(cur),b.time,dir),mk=cur.mktChg&&cur.mktChg[i]!=null?cur.mktChg[i]:null;
+  if(!f&&mk==null)return '';
+  const w=dir>0?'상승':'하락';
+  return `<div class="flow"><div class="label">같은 날 시장·업종은?</div>
+    ${mk!=null?`<div>${esc(MKT_NAME[mktKey(cur)])} <b class="${cls(mk)}">${pct(mk,1)}</b></div>`:''}
+    ${f?`<div>${esc(f.sec)} 업종(이 사이트 종목 ${f.n}개) 중 <b>${f.same}개 ${w}</b> · 평균 <b class="${cls(f.avg)}">${pct(f.avg,1)}</b></div>${f.top.length?`<div class="peers">${f.top.map(p=>`${esc(p.name)} <span class="${cls(p.chg)}">${pct(p.chg,1)}</span>`).join(' · ')}</div>`:''}`:''}
+    ${f?`<p class="fine">${f.with?'같은 업종도 대부분 같은 방향으로 움직였어요. 이 종목만의 소식보다 업종 전체 분위기였을 수 있어요.':'같은 업종과는 따로 움직인 편이에요. 이 종목만의 소식이 있었을 수 있어요.'}</p>`:''}
+  </div>`;
+}
 function causeOf(b){
   const pin=pinOf(cur,b),n=b.news&&b.news.g!=='r'?b.news:null;
   const title=pin?pin.t:n?n.t:null;
-  return {tag:causeIn(title)||causeIn(b.disc&&b.disc.t),title};
+  if(b.adj)return {tag:'주가 단위 조정',title:null,adj:1};
+  const tag=causeT(title,cur.name)||causeIn(b.disc&&b.disc.t);
+  if(!tag&&b.event&&!b.co){const d=dirOf(b),f=flowOf(cur.code,regionOf(cur),b.time,d);if(f&&f.with)return {tag:'업종 흐름',title:title||flowText(f,d),flow:1};}
+  return {tag,title};
 }
 function renderEvents(){
   const from=Math.max(0,cur.bars.length-250);
@@ -1061,17 +1190,16 @@ function renderEvents(){
     const tag=pinOf(cur,b)?' · 고른 기사':b.news&&b.news.g!=='r'?' · 뉴스':b.disc?' · 공시':b.news?' · 참고':'';
     const gapK=b.kind==='갭상승'||b.kind==='갭하락';
     // 갭 이벤트는 갭 크기를 크게, 그날 종가 등락은 아래 작게 (이름표와 숫자 방향이 어긋나 보이지 않게)
-    const main=gapK?`<span class="k ${cls(b.gap)}">${b.kind} ${pct(b.gap,1)}</span><span class="sub num">종가 <span class="${cls(b.chg)}">${pct(b.chg,1)}</span></span>`
+    const main=b.adj?`<span class="k">${b.kind}</span><span class="sub num">${b.adj.unk?'등락률 계산 안 됨':'새 기준 대비 '+pct(b.chg,1)}</span>`:gapK?`<span class="k ${cls(b.gap)}">${b.kind} ${pct(b.gap,1)}</span><span class="sub num">종가 <span class="${cls(b.chg)}">${pct(b.chg,1)}</span></span>`
       :`<span class="k ${cls(b.chg)}">${b.kind||'기사 고정'} ${pct(b.chg,1)}</span>`;
     const c=causeOf(b);
-    const why=c.tag||c.title?`<span class="et">${c.tag?`<span class="cz">${c.tag}</span>`:''}${c.title?`<span class="t">${esc(c.title)}</span>`:''}</span>`:'';
+    const why=c.tag||c.title?`<span class="et">${c.tag?`<span class="cz${c.adj?' adj':c.flow?' fl':''}">${c.tag}</span>`:''}${c.title?`<span class="t">${esc(c.title)}</span>`:''}</span>`:'';
     return `${sep}<button data-i="${b.i}" aria-current="${b.i===sel}"${c.title?` title="${esc(c.title)}"`:''}><span class="dt num">${dlabel(b.i,true)}${tag}</span>${main}${why}</button>`;
   }).join(''):'<span class="fine">최근 1년 동안 이 종목만의 큰 움직임이 없었어요.</span>';
   // 이유별로 몇 번 움직였는지 요약 (패턴을 한눈에)
   const cnt={};let none=0;ev.forEach(b=>{const t=causeOf(b).tag;if(t)cnt[t]=(cnt[t]||0)+1;else none++;});
   const parts=Object.entries(cnt).sort((a,b)=>b[1]-a[1]).map(([k,v])=>`${k} ${v}번`);
-  if(none&&parts.length)parts.push(`이유 분류 안 됨 ${none}번`);
-  $('evsum').textContent=parts.length?`이유별 · ${parts.join(' · ')} (기사·공시 제목의 낱말로 자동 분류해서 틀릴 수 있어요)`:'';
+  $('evsum').innerHTML=parts.length?`이유별 · ${parts.join(' · ')}${none?` <span class="evsum-none">· 분류 안 됨 ${none}번</span>`:''} <span class="evsum-none">(기사·공시 제목의 낱말과 같은 날 업종 흐름으로 자동 분류해서 틀릴 수 있어요)</span>`:'';
   $('evsum').hidden=!parts.length;
   $('evnote').textContent=nco?`시장·업종이 다 같이 움직인 ${nco}일은 목록에서 뺐어요. 차트 위 '동반 움직임'을 켜면 회색 점으로 보여요.`:'';
   $('evnote').hidden=!nco;
@@ -1338,9 +1466,9 @@ function setTab(t){
 $('t-chart').onclick=()=>setTab('chart');$('t-info').onclick=()=>setTab('info');
 
 // ---------- load ----------
-async function go(s){
+async function go(s,opt={}){
   if(!s)return;
-  try{await ensure(s);}catch(e){toast(`${s.name}: ${e.message}`);return;}
+  try{await Promise.all([ensure(s),loadDays(regionOf(s))]);}catch(e){toast(`${s.name}: ${e.message}`);return;}
   if(s.mkt===undefined){await loadMkt(regionOf(s));buildMkt(s);}
   cur=s;store.set('cn.code',s.code);
   region=regionOf(cur);
@@ -1350,16 +1478,75 @@ async function go(s){
   MA_N.forEach(n=>maS[n].setData(maData(cur.bars,n)));
   const withNews=cur.bars.filter(b=>b.news||pinOf(cur,b));
   sel=withNews.length?withNews[withNews.length-1].i:L();
+  if(opt.date&&cur.idx.has(opt.date))sel=cur.idx.get(opt.date);
+  if(!opt.pop)setHash(!!opt.push);
   $('mkttog').hidden=!cur.mkt;$('mktname').textContent=MKT_NAME[mktKey(cur)];
   renderEvents();applyTheme();select(sel);setRange(range);drawMkt();
+  if(opt.date&&sel!=null)select(sel,true);
 }
+async function routeHash(){
+  const h=decodeURIComponent(location.hash.slice(1));
+  if(/^week/.test(h)){openWeek();return;}
+  const [code,date]=h.split('/');const s=code&&STOCKS.find(x=>x.code===code);
+  if(!s)return;
+  if(s!==cur)await go(s,{date,pop:true});
+  else if(date&&cur.idx.has(date))select(cur.idx.get(date),true);
+}
+window.addEventListener('popstate',routeHash);
+$('detail').addEventListener('click',e=>{
+  if(!e.target.closest('#copylink'))return;
+  const ok=()=>toast('링크를 복사했어요. 받은 사람도 이 종목·이 날짜로 열려요.');
+  if(navigator.clipboard)navigator.clipboard.writeText(location.href).then(ok,()=>prompt('이 주소를 복사하세요',location.href));else prompt('이 주소를 복사하세요',location.href);
+});
+
+// ---------- 이번 주 정리 ----------
+async function openWeek(r){
+  r=r||region;await loadDays(r);
+  const dlg=$('weekdlg'),D=DAYS[r];
+  const lab=t=>{const x=new Date(t+'T00:00:00');return `${x.getMonth()+1}.${pad(x.getDate())}(${WD[x.getDay()]})`};
+  let body;
+  if(!D)body='<p class="fine">요약 데이터를 아직 불러오지 못했어요. 다음 자동 갱신 뒤에 다시 봐 주세요.</p>';
+  else{
+    const days=D.d.slice(-5),inR=new Map(STOCKS.filter(s=>regionOf(s)===r).map(s=>[s.code,s])),best={};
+    for(const [t,code,chg,gap,co,nt,dt,adj] of D.w){
+      if(!days.includes(t)||co||adj||!inR.has(code))continue;
+      if(!(Math.abs(chg)>=.05||Math.abs(gap)>=.03))continue;
+      const sc=Math.max(Math.abs(chg),Math.abs(gap));
+      if(!best[code]||sc>best[code].sc)best[code]={t,code,chg,gap,nt,dt,sc};
+    }
+    const list=Object.values(best).sort((a,b)=>b.sc-a.sc).slice(0,10);
+    body=`<p class="fine">${lab(days[0])} ~ ${lab(days[days.length-1])} · 시장·업종과 따로 크게 움직인 종목을 움직인 크기 순서로 모았어요. 종목마다 가장 크게 움직인 하루만 보여줘요.</p>`+
+      (list.length?`<ol class="wk">${list.map((x,k)=>{
+        const s=inR.get(x.code),pin=OV.pins[x.code]&&OV.pins[x.code][x.t],title=(pin&&pin.t)||x.nt;
+        const gapOnly=Math.abs(x.chg)<.05,dv=gapOnly?x.gap:x.chg,dir=dv>=0?1:-1;
+        let tag=causeT(title,s.name)||causeIn(x.dt),txt=title||x.dt||'';
+        if(!tag){const f=flowOf(x.code,r,x.t,dir);if(f&&f.with){tag='업종 흐름';txt=txt||flowText(f,dir);}}
+        const main=gapOnly?`<span class="${cls(x.gap)}">갭 ${pct(x.gap,1)}</span>`:`<span class="${cls(x.chg)}">${pct(x.chg,1)}</span>`;
+        return `<li><button data-wk="${x.code}/${x.t}"><span class="rk num">${k+1}</span><span class="nm"><b>${esc(s.name)}</b><small class="num">${lab(x.t)}</small></span><span class="num">${main}</span><span class="why">${tag?`<span class="cz${tag==='업종 흐름'?' fl':''}">${tag}</span>`:''}<span class="t">${txt?esc(txt):'이유를 다룬 기사를 아직 찾지 못했어요'}</span></span></button></li>`;}).join('')}</ol>`
+      :'<p class="fine">이번 주에는 혼자 크게 움직인 종목이 없었어요.</p>');
+  }
+  dlg.innerHTML=`<div class="wk-head"><h2>이번 주 정리</h2><div class="seg" id="wkreg"><button data-r="KR" aria-pressed="${r==='KR'}">국내</button><button data-r="US" aria-pressed="${r==='US'}">해외</button></div></div>${body}
+    <p class="fine">누르면 그 종목의 그날로 가요. 지나간 움직임을 모은 기록이고, 이유 꼬리표는 기사·공시 제목으로 자동 분류해서 틀릴 수 있어요. <b>투자 권유가 아니에요.</b></p>
+    <div class="row-end"><button class="btn" id="wkclose">닫기</button></div>`;
+  if(!dlg.open)dlg.showModal();
+}
+$('weekdlg').addEventListener('click',e=>{
+  const dlg=$('weekdlg');
+  if(e.target===dlg||e.target.closest('#wkclose')){dlg.close();return;}
+  const g=e.target.closest('#wkreg button');if(g){openWeek(g.dataset.r);return;}
+  const w=e.target.closest('[data-wk]');if(w){const [code,t]=w.dataset.wk.split('/');dlg.close();const s=STOCKS.find(x=>x.code===code);if(s)go(s,{date:t,push:true});}
+});
+$('weekdlg').addEventListener('close',()=>setHash(false));
+$('weekbtn').addEventListener('click',()=>openWeek());
 (async()=>{
   await Promise.all([loadIndex(),loadOverlays()]);
   renderEditBtn();
   const saved=STOCKS.find(s=>s.code===store.get('cn.code'));
   const inKR=STOCKS.filter(s=>regionOf(s)==='KR');
   const firstMove=inKR.filter(solo).sort((x,y)=>Math.abs(y.last.chg)-Math.abs(x.last.chg))[0];
-  await go(saved||favIn('KR')[0]||firstMove||STOCKS[0]);
+  const hp=decodeURIComponent(location.hash.slice(1)).split('/'),hs=STOCKS.find(s=>s.code===hp[0]),wantWeek=hp[0]==='week';
+  await go(hs||saved||favIn('KR')[0]||firstMove||STOCKS[0],{date:hs?hp[1]:null});
+  if(wantWeek)openWeek();
   if(!cur){await go(SAMPLE[0]);}
   setTab(store.get('cn.tab')==='info'?'info':'chart');
 })();
