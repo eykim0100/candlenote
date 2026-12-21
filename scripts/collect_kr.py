@@ -911,9 +911,18 @@ SECTOR_NAME = {
 }
 
 
+def load_themes(region):
+    """비슷한 사업끼리 직접 나눈 세부 묶음 {코드: 묶음} (data/themes.json)."""
+    return load_json(ROOT / "data" / "themes.json", {}).get(region, {})
+
+
+THEMES = load_themes("kr")
+
+
 def sector_of(stock):
+    """동반 움직임 판정·같은 날 비교에 쓰는 묶음: themes.json이 먼저, 없는 종목만 DART 업종."""
     ind = str((stock.get("info") or {}).get("ind") or "")[:2]
-    return SECTOR_NAME.get(ind)
+    return THEMES.get(stock.get("code")) or SECTOR_NAME.get(ind)
 
 
 def market_of_day(rows):
@@ -965,7 +974,7 @@ def index_extra(s):
     return out
 
 
-def write_days(stocks, path, sector_fn, keep=260, week=10, region="kr"):
+def write_days(stocks, path, sector_fn, keep=260, week=10):
     """화면용 날짜별 요약 파일 (_days.json).
     s: 종목마다 이름·업종·날짜별 종가 등락(0.01% 단위) → '같은 날 같은 업종' 표시용
     w: 최근 week거래일의 이벤트 [날짜, 코드, 등락, 갭, 동반여부, 원인 기사 제목, 공시 제목] → '이번 주 정리'용"""
@@ -973,9 +982,7 @@ def write_days(stocks, path, sector_fn, keep=260, week=10, region="kr"):
     pos = {d: i for i, d in enumerate(dates)}
     recent = set(dates[-week:])
     out = {"d": dates, "s": {}, "w": []}
-    # 같은 날 비교할 묶음: data/themes.json의 세부 테마(로봇·전력기기·조선 등)가 있으면 그것, 없으면 DART/SEC 업종
-    themes = load_json(Path(path).parent.parent / "themes.json", {}).get(region, {})
-    missing = [f"{s.get('name')}({code})" for code, s in stocks.items() if code not in themes]
+    missing = [f"{s.get('name')}({code})" for code, s in stocks.items() if code not in THEMES]
     if missing:   # 새로 시가총액 100위에 들어온 종목 등 → data/themes.json에 묶음을 넣어 줘야 함
         warn("묶음 없음(data/themes.json에 추가 필요): " + ", ".join(missing))
     for code, s in stocks.items():
@@ -984,7 +991,7 @@ def write_days(stocks, path, sector_fn, keep=260, week=10, region="kr"):
         for i in range(1, len(bars)):
             if bars[i][0] in pos and bars[i - 1][4]:
                 c[pos[bars[i][0]]] = round((bars[i][4] / bars[i - 1][4] - 1) * 10000)
-        out["s"][code] = {"n": s.get("name"), "k": themes.get(code) or sector_fn(s) or "", "c": c}
+        out["s"][code] = {"n": s.get("name"), "k": sector_fn(s) or "", "c": c}
         idx = {b[0]: i for i, b in enumerate(bars)}
         for d in sorted(detect_events(bars) & recent):
             chg, gap = event_move(bars, idx[d])
@@ -1137,6 +1144,14 @@ SECTOR_KW = {   # 업종 → (검색어, 제목에서 찾을 말들...)
     "엔터·미디어": ("엔터주", "엔터"), "인터넷·플랫폼": ("인터넷 플랫폼", "플랫폼", "인터넷"), "통신": ("통신주", "통신"),
     "전력·가스": ("유틸리티", "전력", "가스", "한전", "유틸리티"), "해운": ("해운주", "해운"), "항공": ("항공주", "항공"),
     "유통": ("유통주", "유통"), "식품": ("음식료", "음식료", "식품"),
+    # 세부 묶음(data/themes.json)용. 동반 판정은 같은 묶음이 3종목 이상일 때만 하므로 작은 묶음은 없어도 됨
+    "반도체": ("반도체주", "반도체"), "반도체 장비·부품": ("반도체주", "소부장", "반도체", "기판", "MLCC"),
+    "전력기기·원전": ("원전주", "전력기기", "전력주", "전력 인프라", "원전", "전선"),
+    "2차전지": ("2차전지", "2차전지", "이차전지", "배터리"), "정유·화학": ("정유 화학", "정유", "화학"),
+    "방산·우주": ("방산주", "방산", "우주항공"), "조선": ("조선주", "조선"),
+    "핀테크·카드": ("핀테크", "핀테크", "카드주", "스테이블코인", "인터넷은행"),
+    "IT 서비스": ("IT서비스", "IT서비스", "IT 서비스", "시스템통합"), "철강·소재": ("철강주", "철강", "비철"),
+    "음식료·생활": ("음식료", "음식료", "식품", "소비재"), "지주회사": ("지주사", "지주사", "지주회사"),
 }
 WHY_UP = ("상승", "급등", "강세", "반등", "올라", "오른", "폭등", "랠리", "훈풍", "회복", "돌파", "최고", "↑", "껑충", "날아")
 WHY_DN = ("하락", "급락", "약세", "내려", "내린", "폭락", "추락", "쇼크", "충격", "공포", "↓", "털썩", "무너", "와르르", "흔들", "검은")
