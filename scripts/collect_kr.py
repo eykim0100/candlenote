@@ -965,7 +965,7 @@ def index_extra(s):
     return out
 
 
-def write_days(stocks, path, sector_fn, keep=260, week=10):
+def write_days(stocks, path, sector_fn, keep=260, week=10, region="kr"):
     """화면용 날짜별 요약 파일 (_days.json).
     s: 종목마다 이름·업종·날짜별 종가 등락(0.01% 단위) → '같은 날 같은 업종' 표시용
     w: 최근 week거래일의 이벤트 [날짜, 코드, 등락, 갭, 동반여부, 원인 기사 제목, 공시 제목] → '이번 주 정리'용"""
@@ -973,13 +973,15 @@ def write_days(stocks, path, sector_fn, keep=260, week=10):
     pos = {d: i for i, d in enumerate(dates)}
     recent = set(dates[-week:])
     out = {"d": dates, "s": {}, "w": []}
+    # 같은 날 비교할 묶음: data/themes.json의 세부 테마(로봇·전력기기·조선 등)가 있으면 그것, 없으면 DART/SEC 업종
+    themes = load_json(Path(path).parent.parent / "themes.json", {}).get(region, {})
     for code, s in stocks.items():
         bars = s["bars"]
         c = [None] * len(dates)
         for i in range(1, len(bars)):
             if bars[i][0] in pos and bars[i - 1][4]:
                 c[pos[bars[i][0]]] = round((bars[i][4] / bars[i - 1][4] - 1) * 10000)
-        out["s"][code] = {"n": s.get("name"), "k": sector_fn(s) or "", "c": c}
+        out["s"][code] = {"n": s.get("name"), "k": themes.get(code) or sector_fn(s) or "", "c": c}
         idx = {b[0]: i for i, b in enumerate(bars)}
         for d in sorted(detect_events(bars) & recent):
             chg, gap = event_move(bars, idx[d])

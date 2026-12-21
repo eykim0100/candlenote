@@ -608,7 +608,7 @@ def main():
                       "cap": round(last[4] * (s.get("shares") or 0)), "sector": s.get("sector"), **K.index_extra(s)})
     index.sort(key=lambda x: -x["cap"])
     try:
-        K.write_days(stocks, DATA / "_days.json", K.sector_of)
+        K.write_days(stocks, DATA / "_days.json", K.sector_of, region="us")
     except Exception as err:
         K.warn(f"날짜별 요약: {err}")
     meta.update({"updated": latest, "generated_at": dt.datetime.now(K.KST).isoformat(timespec="minutes"),
