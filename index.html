@@ -1081,7 +1081,7 @@ function renderDetail(){
   } else {
     html+=`<p class="empty">이날은 큰 움직임이 없었어요. 차트에 <span class="dot" style="vertical-align:middle"></span> 표시된 날을 누르면 그날의 뉴스를 볼 수 있어요.</p>`;
   }
-  if(cur.real&&b.event&&!b.co&&!b.adj&&!causeOf(b).title)html+=flowHtml(sel);
+  if(cur.real&&b.event&&!b.co&&!b.adj&&!pinOf(cur,b)&&!(b.news&&b.news.g!=='r'))html+=flowHtml(sel);   // 원인 기사가 없는 날
   if(b.event||pinOf(cur,b))html+=afterHtml(sel);
   if(cur.real)html+=`<p class="fine sharerow"><button class="linkbtn" id="copylink">이 종목·이 날짜 링크 복사</button></p>`;
   if(canEdit()){
