@@ -1160,16 +1160,16 @@ function flowOf(code,r,time,dir){
   const same=peers.filter(p=>p.chg*dir>0),avg=peers.reduce((a,p)=>a+p.chg,0)/peers.length;
   // 같은 묶음 종목이 하나뿐이면(예: 로봇) 그 종목이 같은 방향으로 3% 넘게 움직였을 때만 '업종 흐름'
   const w=peers.length>=2?same.length/peers.length>=.6&&avg*dir>=.01:avg*dir>=.03;
-  return {sec:me.k,n:peers.length,same:same.length,avg,top:same.sort((a,b)=>Math.abs(b.chg)-Math.abs(a.chg)).slice(0,3),with:w};
+  return {sec:me.k,n:peers.length,one:peers[0],same:same.length,avg,top:same.sort((a,b)=>Math.abs(b.chg)-Math.abs(a.chg)).slice(0,3),with:w};
 }
-const flowText=(f,dir)=>f.n>1?`${f.sec} ${f.n}종목 중 ${f.same}개 같이 ${dir>0?'상승':'하락'}`:`${f.sec} ${f.top[0]?f.top[0].name:''} 같이 ${dir>0?'상승':'하락'}`;
+const flowText=(f,dir)=>f.n>1?`${f.sec} ${f.n}종목 중 ${f.same}개 같이 ${dir>0?'상승':'하락'}`:`${f.sec} · ${f.one.name}도 ${pct(f.one.chg,1)}`;
 function flowHtml(i){
   const b=cur.bars[i],dir=dirOf(b),f=flowOf(cur.code,regionOf(cur),b.time,dir),mk=cur.mktChg&&cur.mktChg[i]!=null?cur.mktChg[i]:null;
   if(!f&&mk==null)return '';
   const w=dir>0?'상승':'하락';
   return `<div class="flow"><div class="label">같은 날 시장·업종은?</div>
     ${mk!=null?`<div>${esc(MKT_NAME[mktKey(cur)])} <b class="${cls(mk)}">${pct(mk,1)}</b></div>`:''}
-    ${f?`<div>같은 묶음 '${esc(f.sec)}' ${f.n}종목 중 <b>${f.same}개 ${w}</b>${f.n>1?` · 평균 <b class="${cls(f.avg)}">${pct(f.avg,1)}</b>`:''}</div>${f.top.length?`<div class="peers">${f.top.map(p=>`${esc(p.name)} <span class="${cls(p.chg)}">${pct(p.chg,1)}</span>`).join(' · ')}</div>`:''}`:''}
+    ${f&&f.n===1?`<div>같은 묶음 '${esc(f.sec)}'의 ${esc(f.one.name)} <b class="${cls(f.one.chg)}">${pct(f.one.chg,1)}</b></div>`:''}${f&&f.n>1?`<div>같은 묶음 '${esc(f.sec)}' ${f.n}종목 중 <b>${f.same}개 ${w}</b> · 평균 <b class="${cls(f.avg)}">${pct(f.avg,1)}</b></div>${f.top.length?`<div class="peers">${f.top.map(p=>`${esc(p.name)} <span class="${cls(p.chg)}">${pct(p.chg,1)}</span>`).join(' · ')}</div>`:''}`:''}
     ${f?`<p class="fine">${f.with?'같은 묶음 종목도 대부분 같은 방향으로 움직였어요. 이 종목만의 소식보다 업종·테마 전체 분위기였을 수 있어요.':'같은 묶음 종목과는 따로 움직인 편이에요. 이 종목만의 소식이 있었을 수 있어요.'} 묶음은 이 사이트에 있는 종목끼리 비슷한 사업으로 나눈 거예요.</p>`:''}
   </div>`;
 }
