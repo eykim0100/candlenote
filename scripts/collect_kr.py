@@ -975,6 +975,9 @@ def write_days(stocks, path, sector_fn, keep=260, week=10, region="kr"):
     out = {"d": dates, "s": {}, "w": []}
     # 같은 날 비교할 묶음: data/themes.json의 세부 테마(로봇·전력기기·조선 등)가 있으면 그것, 없으면 DART/SEC 업종
     themes = load_json(Path(path).parent.parent / "themes.json", {}).get(region, {})
+    missing = [f"{s.get('name')}({code})" for code, s in stocks.items() if code not in themes]
+    if missing:   # 새로 시가총액 100위에 들어온 종목 등 → data/themes.json에 묶음을 넣어 줘야 함
+        warn("묶음 없음(data/themes.json에 추가 필요): " + ", ".join(missing))
     for code, s in stocks.items():
         bars = s["bars"]
         c = [None] * len(dates)
