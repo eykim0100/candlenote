@@ -632,8 +632,8 @@ function markAdj(s,b,m){
   let k;
   if(m.unk)k='기준가 변경';
   else if(share&&r>=1.5&&Math.abs(r-Math.round(r))<.03*r&&!/무상/.test(t))k='액면분할';
-  else if(share&&r<.67)k='액면병합';
-  else if(share||/무상증자|권리락/.test(t))k='권리락';
+  else if(share&&r<.67&&Math.abs(1/r-Math.round(1/r))<.03/r&&!/분할/.test(t))k='액면병합';
+  else if(r>1&&(share||/무상증자|권리락/.test(t)))k='권리락';   // 권리락은 기준가가 낮아질 때만(높아지면 분할 재상장)
   else if(/분할/.test(t)||halt)k='분할 재상장';
   else k='기준가 변경';
   b.adj={k,r:r?(r>=1?Math.round(r):Math.round(1/r)):null,est:!!m.est,unk:!!m.unk};
