@@ -699,6 +699,7 @@ function whyLine(s,mode){
   if(mode!=='move'||!s.ev)return '';
   if(s.ev.adj)return `<span class="why"><b>주가 단위 조정</b>분할·증자로 1주 가격 기준이 바뀐 날</span>`;
   if(s.ev.co)return `<span class="why">시장·업종과 같이 움직였어요</span>`;
+  if(amOnly(s.ev.t,s.name,s.last.chg,s.gap||0))return `<span class="why" title="${esc(s.ev.t)}"><b>시가 ${pct(s.gap,1)}</b>${esc(amText(s.ev.t,s.last.chg))}</span>`;
   const t=s.ev.t||s.ev.d, tag=causeT(s.ev.t,s.name)||causeIn(s.ev.d);
   return t?`<span class="why" title="${esc(t)}">${tag?`<b>${tag}</b>`:''}${esc(t)}</span>`:'';
 }
@@ -1039,6 +1040,7 @@ function renderDetail(){
         <div class="label">이날의 주요 뉴스</div>
         <div class="src">${discHtml(b.disc)}<span>${esc(n.p)} · ${esc(n.tm.slice(5).replace('-','.'))}</span></div>
         <h3>${esc(n.t)}</h3>
+        ${amOnly(n.t,cur.name,b.chg,b.gap)?`<p class="ref-note">이 기사는 주가가 ${b.gap>0?'오를':'내릴'} 때 이야기예요. 이날은 시가 ${pct(b.gap,1)}로 출발했다가 방향이 바뀌어 ${pct(b.chg,1)}로 마감했으니, ${b.chg<0?'내린':'오른'} 이유는 아니에요.</p>`:''}
         ${discWhy(b.disc)}
         <a class="go" href="${esc(n.u)}" target="_blank" rel="noopener">기사 원문 보기 ↗</a>
         <p class="fine">네이버 뉴스 검색에서 자동으로 고른 기사예요. <a href="${s.url}" target="_blank" rel="noopener">같은 날 다른 기사 보기 ↗</a></p>
@@ -1116,7 +1118,7 @@ $('detail').addEventListener('click',async e=>{
 // 이벤트 카드의 이유 태그: 원인 기사(또는 직접 고른 기사) 제목, 없으면 공시 제목의 낱말로 자동 분류
 const CAUSES=[
   ['인수·합병',/경영권|지분 ?경쟁|지분 ?싸움|우호 ?지분/],
-  ['실적',/실적|어닝|매출|영업이익|영업익|순이익|흑자|적자|서프라이즈|가이던스|컨센서스|분기보고서|반기보고서|사업보고서|10-Q|10-K/],
+  ['실적',/실적|어닝|매출(?=.*(최대|최고|증가|감소|성장|전망|확대|기대|부진|하회|상회|오름|돌파|폭증|불안|놀라운|총이익|두 배|↑|↓))|(최대|최고|분기|누적|놀라운).{0,8}매출|영업이익|영업익|순이익|흑자|적자|서프라이즈|가이던스|컨센서스|분기보고서|반기보고서|사업보고서|10-Q|10-K/],
   ['수주·계약',/수주|계약|공급|납품|협약|MOU|파트너십|제휴/],
   ['주주환원',/자사주|자기주식|배당|소각|주주환원|밸류업|기업가치제고/],
   ['자금 조달',/유상증자|전환사채|교환사채|신주인수권|블록딜|오버행|증권신고서|주식 발행/],
@@ -1126,6 +1128,16 @@ const CAUSES=[
   ['정책·규제',/정부|정책|규제|관세|제재|법안|금리|트럼프/],
   ['사고·소송',/^(?!.*(수혜|반사이익)).*(소송|화재|리콜|중대재해|압수수색|횡령|배임|해킹)/],
 ];
+// 시가는 크게 올랐는데(내렸는데) 종가는 반대로 끝난 날, 기사가 시가 쪽 방향만 말하면 → 그날 종가의 이유로 쓰지 않음
+const UP_T=/급등|상승|강세|신고가|상한가|폭등|반등|랠리|치솟|쑥|↑/, DN_T=/급락|하락|약세|신저가|하한가|폭락|추락|뚝|↓/;
+function amOnly(title,name,chg,gap){
+  if(!title||!(chg*gap<0)||Math.abs(gap)<.03||Math.abs(gap)<=Math.abs(chg)||Math.abs(chg)<.01)return false;
+  if(/반납|돌아서|돌아섰|전환|차익|피로감|롤러코스터/.test(title))return false;
+  const i=name?title.indexOf(name):-1,a=(i>=0?title.slice(i+name.length):title).replace(/목표(주)?가[^…,·]*[↑↓]|(하락|상승)장/g,'');
+  const u=UP_T.test(a),d=DN_T.test(a);
+  return u!==d&&(u?gap>0:gap<0);
+}
+const amText=(title,chg)=>`${chg<0?'내린':'오른'} 이유 기사는 못 찾았어요 · ${chg<0?'오를':'내릴'} 때 기사: ${title}`;
 const causeIn=t=>{const c=t&&CAUSES.find(([,re])=>re.test(t));return c?c[0]:null};
 // 기사 제목에 여러 회사가 나오면(예: "에스피지 주가 6% 상승·레인보우로보틱스 강세…배당 150원 결정")
 // 제목을 · … , 로 나눠서 이 종목 이야기인 조각에서만 낱말을 찾음
@@ -1521,6 +1533,7 @@ async function openWeek(r){
         const s=inR.get(x.code),pin=OV.pins[x.code]&&OV.pins[x.code][x.t],title=(pin&&pin.t)||x.nt;
         const gapOnly=Math.abs(x.chg)<.05,dv=gapOnly?x.gap:x.chg,dir=dv>=0?1:-1;
         let tag=causeT(title,s.name)||causeIn(x.dt),txt=title||x.dt||'';
+        if(!pin&&!gapOnly&&amOnly(title,s.name,x.chg,x.gap)){tag=`시가 ${pct(x.gap,1)}`;txt=amText(title,x.chg);}
         if(!tag){const f=flowOf(x.code,r,x.t,dir);if(f&&f.with){tag='업종 흐름';txt=txt||flowText(f,dir);}}
         const main=gapOnly?`<span class="${cls(x.gap)}">갭 ${pct(x.gap,1)}</span>`:`<span class="${cls(x.chg)}">${pct(x.chg,1)}</span>`;
         return `<li><button data-wk="${x.code}/${x.t}"><span class="rk num">${k+1}</span><span class="nm"><b>${esc(s.name)}</b><small class="num">${lab(x.t)}</small></span><span class="num">${main}</span><span class="why">${tag?`<span class="cz${tag==='업종 흐름'?' fl':''}">${tag}</span>`:''}<span class="t">${txt?esc(txt):'이유를 다룬 기사를 아직 찾지 못했어요'}</span></span></button></li>`;}).join('')}</ol>`
