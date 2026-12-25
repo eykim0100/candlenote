@@ -30,6 +30,7 @@ FIN_VER = 2      # 재무 읽는 규칙 버전 (올리면 다음 실행 때 바�
 NI_TAGS = ("NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss")
 PROFILE_REFRESH_DAYS = 30
 K.BACKFILL_MAX_CALLS = 3000          # 국내 5,000 + 해외 3,000 (+ 최근 400씩, 이유 1,500씩) → 하루 약 11,800회
+K.LIMIT_CAPS = {"news": 600, "backfill": 700, "reason": 600}   # 2027-01-25부터 (국내 2,900 + 해외 1,900)
 K.WHY_FILE = DATA / "_why.json"
 K.FALLBACK_MKT = "NYSE"
 K.MKT_NAME = {"NASDAQ": "나스닥", "NYSE": "S&P500"}
@@ -338,6 +339,10 @@ def score_any(it, names):
 
 
 def find_news_us(names, d, move):
+    if K.naver_limited():
+        nd = next_day(d)
+        return K.limited_find(names[0], nd, max(move, key=abs) > 0, lambda it: score_any(it, names),
+                              lambda cands: K.pick_for_event(cands, nd, d, move, md_of(d, nd)))
     start_t = dt.datetime.fromisoformat(d + "T15:30:00+09:00")
     cands = []
     for start in range(1, 1000, 100):
@@ -373,6 +378,13 @@ def backfill_news_us(stock, names, pending):
                     cands.append(c)
             if len(items) < 100:
                 break
+    if K.naver_limited():                                # 검색어당 200건뿐이라 날짜를 넣은 검색도 더함
+        for d in pending:
+            nd = next_day(d)
+            items = K.news_page(f"{names[0]} {int(nd[5:7])}월 {int(nd[8:10])}일", 1, "sim", "backfill", 40)
+            if items is None:
+                return False
+            cands += [c for c in (score_any(it, names) for it in items) if c]
     bars = stock["bars"]
     dates = [b[0] for b in bars]
     for d in pending:
@@ -431,6 +443,7 @@ def main():
         warn("FINNHUB_API_KEY가 없어서 주식 수는 SEC 값으로 대신해요 (일부 종목은 시가총액이 비어요).")
     DATA.mkdir(parents=True, exist_ok=True)
     meta = load_json(DATA / "_meta.json", {})
+    K.load_naver_used(meta)
     timing, t0 = {}, [time.monotonic()]
 
     def lap(name):                     # 단계별 걸린 시간(초) → _meta.json에 남김 (느린 곳 찾기용)
@@ -560,7 +573,7 @@ def main():
                 e = s["events"].setdefault(d, {})
                 if int(e.get("nc") or 0) >= K.MATCH_VER or d < meta["news_since"] or K.days_since(d) > K.NEWS_LOOKBACK_DAYS:
                     continue
-                if K.NEWS_CALLS >= K.NEWS_MAX_CALLS:
+                if K.news_full():
                     break
                 i = [b[0] for b in s["bars"]].index(d)
                 try:
@@ -621,7 +634,7 @@ def main():
     except Exception as err:
         K.warn(f"날짜별 요약: {err}")
     meta.update({"updated": latest, "generated_at": dt.datetime.now(K.KST).isoformat(timespec="minutes"),
-                 "count": len(index), "warnings": K.WARNINGS[-20:], "timing": timing})
+                 "count": len(index), "warnings": K.WARNINGS[-20:], "timing": timing, "naver": K.naver_used_meta()})
     save_json(DATA / "_meta.json", meta)
     save_json(DATA / "index.json", {"updated": latest, "fx": fx, "stocks": index})
     log(f"✅ 해외 완료: {len(index)}종목, 경고 {len(K.WARNINGS)}건")

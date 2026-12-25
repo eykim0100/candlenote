@@ -42,6 +42,11 @@ NEWS_MAX_CALLS = 400       # 최근 이벤트용 하루 뉴스 API 호출 상한
 BACKFILL_MAX_CALLS = 5000  # 과거 이벤트 기사 채우기용 하루 상한 (둘을 합쳐도 무료 한도 하루 25,000회의 약 20%)
 BACKFILL_PAGES = 10        # 검색어 하나당 최대 100건 × 10쪽
 
+# 네이버 검색 API 변경 (2027-01-25 16시부터): 하루 5,000회·초당 20회, 한 번에 20건, 검색어당 200건까지, 최신순 정렬 없음.
+# 그 시각이 되면 자동으로 새 방식으로 찾음 (30분 여유). NAVER_LIMIT=1이면 미리 새 방식으로 시험
+NAVER_LIMIT_FROM = dt.datetime(2027, 1, 25, 15, 30, tzinfo=KST)
+LIMIT_CAPS = {"news": 1000, "backfill": 1200, "reason": 700}   # 국내 하루 2,900 + 해외 1,900 = 4,800회
+
 KEY_PRICE = os.environ.get("DATA_GO_KR_KEY", "").strip()
 if "%" in KEY_PRICE:   # Encoding 키를 넣었어도 Decoding 키로 바꿔서 사용 (Decoding 키에는 %가 없음)
     KEY_PRICE = unquote(KEY_PRICE)
@@ -558,8 +563,92 @@ def clean(s):
     return html.unescape(re.sub(r"<[^>]+>", "", s or "")).strip()
 
 
-def news_page(query, start, sort="date"):
-    global NEWS_CALLS, BACKFILL_CALLS
+NAVER_USED = 0        # 오늘 쓴 검색 횟수 (같은 날 앞서 실행한 것 포함, _meta.json의 naver)
+NAVER_OUT = False     # 새 방식에서 하루 한도 오류를 받음 → 오늘은 그만
+
+
+def naver_limited():
+    if os.environ.get("NAVER_LIMIT"):
+        return os.environ["NAVER_LIMIT"] == "1"
+    return dt.datetime.now(KST) >= NAVER_LIMIT_FROM
+
+
+def load_naver_used(meta):
+    global NAVER_USED
+    n = meta.get("naver") or {}
+    NAVER_USED = int(n.get("n") or 0) if n.get("d") == dt.datetime.now(KST).date().isoformat() else 0
+
+
+def naver_used_meta():
+    return {"d": dt.datetime.now(KST).date().isoformat(), "n": NAVER_USED}
+
+
+def limited_items(query, start, size, kind):
+    """새 방식: 20건씩 나눠 받아 예전처럼 최대 100건을 돌려줌. 200건 너머는 빈 목록, 오늘 한도면 None."""
+    global NEWS_CALLS, BACKFILL_CALLS, REASON_CALLS, NAVER_USED, NAVER_OUT
+    out = []
+    for st in range(start, min(start + size, 201), 20):
+        used = {"news": NEWS_CALLS, "backfill": BACKFILL_CALLS, "reason": REASON_CALLS}[kind]
+        if NAVER_OUT or used >= LIMIT_CAPS[kind] or NAVER_USED >= sum(LIMIT_CAPS.values()):
+            return None
+        if kind == "news":
+            NEWS_CALLS += 1
+        elif kind == "backfill":
+            BACKFILL_CALLS += 1
+        else:
+            REASON_CALLS += 1
+        NAVER_USED += 1
+        time.sleep(0.07)                       # 초당 20회 제한
+        try:
+            r = http_get(NEWS_URL, params={"query": query, "display": 20, "start": st, "sort": "sim"},
+                         headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_SECRET})
+        except RuntimeError as err:
+            if "429" not in str(err):
+                raise
+            NAVER_OUT = True
+            warn("네이버 검색 한도에 걸려서 나머지는 다음 실행 때 찾아요.")
+            return None
+        if r.status_code != 200:
+            raise RuntimeError(f"뉴스 API HTTP {r.status_code}: {r.text[:200]}")
+        items = r.json().get("items", [])
+        out += items
+        if len(items) < 20:
+            break
+    return out
+
+
+def limited_find(name, date_iso, up, score, pick):
+    """새 방식의 최근 이벤트 기사: 최신순이 없어서 날짜·방향을 넣은 검색어 여러 개로 모아 고름 (이벤트당 최대 19회)."""
+    m, d = int(date_iso[5:7]), int(date_iso[8:10])
+    cands, seen = [], set()
+    for q, n in ((f"{name} 주가", 200), (f"{name} {m}월 {d}일", 60), (f"{name} {'상승' if up else '하락'}", 60),
+                 (f"{name} 주가 {'급등' if up else '급락'}", 60)):
+        for start in range(1, n, 100):
+            size = min(100, n - start + 1)
+            items = news_page(q, start, "sim", "news", size)
+            if items is None:
+                raise RuntimeError("오늘 검색 횟수를 다 써서 다음 실행 때 찾아요.")
+            for it in items:
+                c = score(it)
+                if c and c[2]["u"] not in seen:
+                    seen.add(c[2]["u"])
+                    cands.append(c)
+            if len(items) < size:
+                break
+    return pick(cands)
+
+
+def news_full():
+    """최근 이벤트 뉴스를 더 찾을 수 없는지 (새 방식은 이벤트 하나에 최대 19회라 그만큼 남아 있어야 함)."""
+    if naver_limited():
+        return NAVER_OUT or NEWS_CALLS + 19 > LIMIT_CAPS["news"] or NAVER_USED + 19 > sum(LIMIT_CAPS.values())
+    return NEWS_CALLS >= NEWS_MAX_CALLS
+
+
+def news_page(query, start, sort="date", kind=None, size=100):
+    global NEWS_CALLS, BACKFILL_CALLS, NAVER_USED
+    if naver_limited():
+        return limited_items(query, start, size, kind or ("news" if sort == "date" else "backfill"))
     if sort == "date":
         if NEWS_CALLS >= NEWS_MAX_CALLS:
             return None
@@ -568,6 +657,7 @@ def news_page(query, start, sort="date"):
         if BACKFILL_CALLS >= BACKFILL_MAX_CALLS:
             return None
         BACKFILL_CALLS += 1
+    NAVER_USED += 1
     r = http_get(NEWS_URL, params={"query": query, "display": 100, "start": start, "sort": sort},
                  headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_SECRET})
     if r.status_code != 200:
@@ -830,6 +920,12 @@ def backfill_news(stock, pending):
                     cands.append(c)
             if len(items) < 100:
                 break
+    if naver_limited():                                  # 검색어당 200건뿐이라 날짜를 넣은 검색도 더함
+        for d in pending:
+            items = news_page(f"{name} {int(d[5:7])}월 {int(d[8:10])}일", 1, "sim", "backfill", 40)
+            if items is None:
+                return False
+            cands += [c for c in (score_item(it, name) for it in items) if c]
     bars = stock["bars"]
     dates = [b[0] for b in bars]
     for d in pending:
@@ -868,6 +964,9 @@ def drop_bad_old_articles(stock):
 
 def find_news(name, date_iso, prev_iso, move, md=None):
     """최근 이벤트 기사 1건: 날짜순 검색으로 (전 거래일 15:30, 당일 23:59] 기사를 모아 judge()로 고름."""
+    if naver_limited():
+        return limited_find(name, date_iso, max(move, key=abs) > 0, lambda it: score_item(it, name),
+                            lambda cands: pick_for_event(cands, date_iso, prev_iso, move, md))
     start_t = dt.datetime.fromisoformat(prev_iso + "T15:30:00+09:00")
     cands = []
     for start in range(1, 1000, 100):
@@ -1161,10 +1260,13 @@ WHY_CAUSE = re.compile(r"(에|여파|속|우려|기대|덕|탓|발|영향|충격
 
 
 def reason_page(query, start=1, sort="sim"):
-    global REASON_CALLS
+    global REASON_CALLS, NAVER_USED
+    if naver_limited():
+        return limited_items(query, start, 100, "reason")
     if REASON_CALLS >= REASON_MAX_CALLS:
         return None
     REASON_CALLS += 1
+    NAVER_USED += 1
     r = http_get(NEWS_URL, params={"query": query, "display": 100, "start": start, "sort": sort},
                  headers={"X-NCP-APIGW-API-KEY-ID": NAVER_ID, "X-NCP-APIGW-API-KEY": NAVER_SECRET})
     if r.status_code != 200:
@@ -1342,6 +1444,7 @@ def main():
         warn(f"고정 기사 제목: {e}")
 
     meta = load_json(DATA / "_meta.json", {})
+    load_naver_used(meta)
     notes = load_json(NOTES_FILE, {})
 
     # 1) 최근 거래일 전체 시세 → 상위 종목
@@ -1499,7 +1602,7 @@ def main():
                 e = s["events"].setdefault(d, {})
                 if int(e.get("nc") or 0) >= MATCH_VER or d < meta["news_since"] or days_since(d) > NEWS_LOOKBACK_DAYS:
                     continue
-                if NEWS_CALLS >= NEWS_MAX_CALLS:
+                if news_full():
                     warn("오늘 뉴스 호출 상한에 도달해서 나머지는 내일 이어서 찾아요.")
                     break
                 i = dates.index(d)
@@ -1574,7 +1677,7 @@ def main():
     except Exception as err:
         warn(f"날짜별 요약: {err}")
     meta.update({"updated": latest.isoformat(), "generated_at": dt.datetime.now(KST).isoformat(timespec="minutes"),
-                 "count": len(index), "warnings": WARNINGS[-20:]})
+                 "count": len(index), "warnings": WARNINGS[-20:], "naver": naver_used_meta()})
     save_json(DATA / "_meta.json", meta)
     save_json(DATA / "index.json", {"updated": latest.isoformat(), "news_since": meta["news_since"], "stocks": index})
     log(f"✅ 완료: {len(index)}종목, 경고 {len(WARNINGS)}건")
