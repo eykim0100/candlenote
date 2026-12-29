@@ -284,6 +284,11 @@ dialog.dlg.wide{width:min(640px,calc(100% - 24px));max-height:calc(100vh - 48px)
 .wk .nm small{color:var(--muted);margin-left:6px;font-size:12px}
 .wk .why{grid-column:2/4;color:var(--muted);font-size:12px;display:flex;gap:5px;align-items:center;min-width:0}
 .wk .why .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.wkseg{margin:10px 0 4px;width:fit-content;max-width:100%}
+.wkseg button:disabled{opacity:.55;cursor:default}
+.wk-range{font-size:14px!important}
+.wk-blog{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:10px 0 4px}
+#wktext{width:100%;height:220px;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit;font-size:12.5px;line-height:1.55;resize:vertical}
 .row-end{display:flex;justify-content:flex-end;margin-top:8px}
 </style>
 </head>
@@ -292,7 +297,7 @@ dialog.dlg.wide{width:min(640px,calc(100% - 24px));max-height:calc(100vh - 48px)
   <aside class="side">
     <div class="brand"><b>캔들노트</b><span>국내 · 해외 주식</span></div>
     <div class="seg region" id="region"><button data-r="KR">국내</button><button data-r="US">해외</button></div>
-    <button id="weekbtn" class="weekbtn">이번 주 정리<small>혼자 크게 움직인 종목 10</small></button>
+    <button id="weekbtn" class="weekbtn">주간 정리<small>혼자 크게 움직인 종목 10</small></button>
     <input id="q" class="search" type="search" placeholder="종목명 또는 코드 검색" aria-label="종목 검색">
     <div class="seg ltabs" id="ltabs" role="tablist" aria-label="종목 목록 보기">
       <button role="tab" data-t="fav">관심</button>
@@ -304,7 +309,7 @@ dialog.dlg.wide{width:min(640px,calc(100% - 24px));max-height:calc(100vh - 48px)
     <button id="editbtn" class="editbtn" aria-pressed="false" hidden>✎ 편집 모드</button>
   </aside>
   <dialog id="editdlg" class="dlg"></dialog>
-  <dialog id="weekdlg" class="dlg wide" aria-label="이번 주 정리"></dialog>
+  <dialog id="weekdlg" class="dlg wide" aria-label="주간 정리"></dialog>
 
   <main class="main">
     <div class="banner" id="banner">큰 움직임이 있었던 날의 뉴스·공시를 캔들 위에서 보여줘요. 시세·재무는 공공데이터·DART·SEC 등 공개 자료로 매일 갱신돼요. <b>투자 권유가 아니에요.</b></div>
@@ -1512,42 +1517,122 @@ $('detail').addEventListener('click',e=>{
   if(navigator.clipboard)navigator.clipboard.writeText(location.href).then(ok,()=>prompt('이 주소를 복사하세요',location.href));else prompt('이 주소를 복사하세요',location.href);
 });
 
-// ---------- 이번 주 정리 ----------
-async function openWeek(r){
-  r=r||region;await loadDays(r);
+// ---------- 주간 정리 (월~금 달력 기준) ----------
+const WEEK={r:null,wk:'done',days:[],top:[]};
+const addDay=(t,n)=>{const x=new Date(t+'T00:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10)};
+const monOf=t=>addDay(t,-((new Date(t+'T00:00:00Z').getUTCDay()+6)%7));
+const todayKST=()=>new Date(Date.now()+9*36e5).toISOString().slice(0,10);
+const wkLab=t=>`${+t.slice(5,7)}.${t.slice(8)}(${WD[new Date(t+'T00:00:00Z').getUTCDay()]})`;
+// 데이터가 있는 마지막 주가 끝난 주인지: 금요일 주가가 있거나, 그 주가 지난 뒤 갱신했는데 더 들어올 날이 없으면(금요일 휴장) 끝난 주
+function weekSplit(D,gen,ixDays){
+  const last=D.d[D.d.length-1],m=monOf(last),of=x=>D.d.filter(t=>monOf(t)===x);
+  const wait=ixDays.some(t=>t>last&&monOf(t)===m);   // 지수는 이미 있는데 종목 주가가 아직인 날
+  const ended=D.d.includes(addDay(m,4))||(!!gen&&gen>addDay(m,6)&&!wait);
+  if(ended)return {done:of(m),now:[]};
+  const prev=D.d.filter(t=>t<m).pop();
+  return {done:prev?of(monOf(prev)):[],now:of(m)};
+}
+const weekName=t=>{const n=Math.round((new Date(monOf(todayKST()))-new Date(monOf(t)))/6048e5);return n<=0?'이번 주':n===1?'지난주':`${n}주 전`};
+function weekList(D,days,inR){
+  const best={};
+  for(const [t,code,chg,gap,co,nt,dt,adj] of D.w){
+    if(!days.includes(t)||co||adj||!inR.has(code))continue;
+    if(!(Math.abs(chg)>=.05||Math.abs(gap)>=.03))continue;
+    const sc=Math.max(Math.abs(chg),Math.abs(gap));
+    if(!best[code]||sc>best[code].sc)best[code]={t,code,chg,gap,nt,dt,sc};
+  }
+  return Object.values(best).sort((a,b)=>b.sc-a.sc).slice(0,10);
+}
+function weekWhy(x,s,r){
+  const pin=OV.pins[x.code]&&OV.pins[x.code][x.t],title=(pin&&pin.t)||x.nt;
+  const gapOnly=Math.abs(x.chg)<.05,dv=gapOnly?x.gap:x.chg,dir=dv>=0?1:-1;
+  let tag=causeT(title,s.name)||causeIn(x.dt),txt=title||x.dt||'',am=false,flow='';
+  if(!pin&&!gapOnly&&amOnly(title,s.name,x.chg,x.gap)){am=true;tag=`시가 ${pct(x.gap,1)}`;txt=amText(title,x.chg);}
+  if(!tag){const f=flowOf(x.code,r,x.t,dir);if(f&&f.with){tag='업종 흐름';flow=flowText(f,dir);txt=txt||flow;}}
+  return {pin,title,gapOnly,tag,txt,am,flow};
+}
+async function openWeek(r,wk){
+  r=r||region;wk=wk||'done';
+  const get=async()=>{try{const x=await fetch(`data/${r.toLowerCase()}/_meta.json`,{cache:'no-cache'});return x.ok?(await x.json()).generated_at||'':'';}catch(e){return ''}};
+  const [gen]=await Promise.all([get(),loadDays(r),loadMkt(r)]);
   const dlg=$('weekdlg'),D=DAYS[r];
-  const lab=t=>{const x=new Date(t+'T00:00:00');return `${x.getMonth()+1}.${pad(x.getDate())}(${WD[x.getDay()]})`};
-  let body;
+  const lab=wkLab;
+  let body,seg='';
   if(!D)body='<p class="fine">요약 데이터를 아직 불러오지 못했어요. 다음 자동 갱신 뒤에 다시 봐 주세요.</p>';
   else{
-    const days=D.d.slice(-5),inR=new Map(STOCKS.filter(s=>regionOf(s)===r).map(s=>[s.code,s])),best={};
-    for(const [t,code,chg,gap,co,nt,dt,adj] of D.w){
-      if(!days.includes(t)||co||adj||!inR.has(code))continue;
-      if(!(Math.abs(chg)>=.05||Math.abs(gap)>=.03))continue;
-      const sc=Math.max(Math.abs(chg),Math.abs(gap));
-      if(!best[code]||sc>best[code].sc)best[code]={t,code,chg,gap,nt,dt,sc};
-    }
-    const list=Object.values(best).sort((a,b)=>b.sc-a.sc).slice(0,10);
-    body=`<p class="fine">${lab(days[0])} ~ ${lab(days[days.length-1])} · 시장·업종과 따로 크게 움직인 종목을 움직인 크기 순서로 모았어요. 종목마다 가장 크게 움직인 하루만 보여줘요.</p>`+
+    const ix=(IDX[r]||{}).KOSPI,W=weekSplit(D,gen.slice(0,10),ix?[...ix.keys()].slice(-10):[]);
+    if(wk==='now'&&!W.now.length)wk='done';
+    const days=W[wk],m=monOf(days[0]),end=days[days.length-1],inR=new Map(STOCKS.filter(s=>regionOf(s)===r).map(s=>[s.code,s]));
+    const nowName=W.now.length?weekName(W.now[0]):'이번 주';
+    const showNow=W.now.length||weekName(W.done[0])!=='이번 주';
+    seg=`<div class="seg wkseg" id="wkwhen"><button data-w="done" aria-pressed="${wk==='done'}">${weekName(W.done[0])}</button>${showNow?`<button data-w="now" aria-pressed="${wk==='now'}"${W.now.length?'':' disabled'}>${nowName} ${W.now.length?(nowName==='이번 주'?'(진행 중)':'(집계 중)'):'(아직 주가 없음)'}</button>`:''}</div>`;
+    // 월~금 중 주가가 없는 날 = 휴장 (진행 중인 주는 마지막 날짜 전까지만)
+    const off=[0,1,2,3,4].map(n=>addDay(m,n)).filter(t=>!days.includes(t)&&(wk==='done'||t<end));
+    const list=weekList(D,days,inR);
+    Object.assign(WEEK,{r,wk,days,top:list.slice(0,5)});
+    body=`<p class="wk-range"><b>${lab(days[0])}${days.length>1?` ~ ${lab(end)}`:''}</b>${off.length?` <span class="fine">${off.map(lab).join(', ')} 휴장</span>`:''}</p>
+      <p class="fine">시장·업종과 따로 크게 움직인 종목을 움직인 크기 순서로 모았어요. 종목마다 가장 크게 움직인 하루만 보여줘요.${wk==='now'?` ${r==='KR'?'국내 주가는 다음 영업일 오후에 들어와서 하루쯤 늦어요.':'주가가 들어오는 대로 채워져요.'}`:''}</p>`+
       (list.length?`<ol class="wk">${list.map((x,k)=>{
-        const s=inR.get(x.code),pin=OV.pins[x.code]&&OV.pins[x.code][x.t],title=(pin&&pin.t)||x.nt;
-        const gapOnly=Math.abs(x.chg)<.05,dv=gapOnly?x.gap:x.chg,dir=dv>=0?1:-1;
-        let tag=causeT(title,s.name)||causeIn(x.dt),txt=title||x.dt||'';
-        if(!pin&&!gapOnly&&amOnly(title,s.name,x.chg,x.gap)){tag=`시가 ${pct(x.gap,1)}`;txt=amText(title,x.chg);}
-        if(!tag){const f=flowOf(x.code,r,x.t,dir);if(f&&f.with){tag='업종 흐름';txt=txt||flowText(f,dir);}}
+        const s=inR.get(x.code),{gapOnly,tag,txt}=weekWhy(x,s,r);
         const main=gapOnly?`<span class="${cls(x.gap)}">갭 ${pct(x.gap,1)}</span>`:`<span class="${cls(x.chg)}">${pct(x.chg,1)}</span>`;
         return `<li><button data-wk="${x.code}/${x.t}"><span class="rk num">${k+1}</span><span class="nm"><b>${esc(s.name)}</b><small class="num">${lab(x.t)}</small></span><span class="num">${main}</span><span class="why">${tag?`<span class="cz${tag==='업종 흐름'?' fl':''}">${tag}</span>`:''}<span class="t">${txt?esc(txt):'이유를 다룬 기사를 아직 찾지 못했어요'}</span></span></button></li>`;}).join('')}</ol>`
-      :'<p class="fine">이번 주에는 혼자 크게 움직인 종목이 없었어요.</p>');
+      :'<p class="fine">이 기간에는 혼자 크게 움직인 종목이 없었어요.</p>')+
+      (list.length?`<div class="wk-blog"><button class="btn ghost" id="wkblog">블로그용으로 복사</button><span class="fine" id="wkmsg" role="status">상위 ${Math.min(5,list.length)}개를 글 초안으로 만들어요.</span></div><textarea id="wktext" aria-label="블로그 글 초안" hidden></textarea>`:'');
   }
-  dlg.innerHTML=`<div class="wk-head"><h2>이번 주 정리</h2><div class="seg" id="wkreg"><button data-r="KR" aria-pressed="${r==='KR'}">국내</button><button data-r="US" aria-pressed="${r==='US'}">해외</button></div></div>${body}
+  dlg.innerHTML=`<div class="wk-head"><h2>주간 정리</h2><div class="seg" id="wkreg"><button data-r="KR" aria-pressed="${r==='KR'}">국내</button><button data-r="US" aria-pressed="${r==='US'}">해외</button></div></div>${seg}${body}
     <p class="fine">누르면 그 종목의 그날로 가요. 지나간 움직임을 모은 기록이고, 이유 꼬리표는 기사·공시 제목으로 자동 분류해서 틀릴 수 있어요. <b>투자 권유가 아니에요.</b></p>
     <div class="row-end"><button class="btn" id="wkclose">닫기</button></div>`;
   if(!dlg.open)dlg.showModal();
 }
-$('weekdlg').addEventListener('click',e=>{
+// 블로그 글 초안: 제목·링크만 넣고 본문은 베끼지 않음. ✏️ 줄은 직접 쓰는 자리
+const wkMul=a=>a.length&&a.every(v=>v!=null)?a.reduce((p,v)=>p*(1+v),1)-1:null;
+async function weekBlog(){
+  const {r,wk,days,top}={...WEEK},D=DAYS[r],kr=r==='KR',list=top.map(x=>({x,s:STOCKS.find(s=>s.code===x.code)}));
+  await Promise.all(list.map(({s})=>ensure(s).catch(()=>{})));
+  const thu=addDay(monOf(days[0]),3),nth=`${+thu.slice(5,7)}월 ${['첫','둘','셋','넷','다섯'][Math.ceil(+thu.slice(8)/7)-1]}째 주`;
+  const span=days.length>1?`${wkLab(days[0])} ~ ${wkLab(days[days.length-1])}`:wkLab(days[0]);
+  const mk=(kr?['KOSPI','KOSDAQ']:['NASDAQ','NYSE']).map(k=>{
+    const ix=(IDX[r]||{})[k];let v;
+    if(ix){const p=[...ix.keys()].filter(t=>t<days[0]).pop(),a=ix.get(p),b=ix.get(days[days.length-1]);v=a&&b?b/a-1:null;}
+    else v=wkMul(days.map(t=>(((MKT[r]||{})[t]||{})[k]||[])[0]));
+    return v==null?null:`${MKT_NAME[k]} ${pct(v,1)}`;}).filter(Boolean);
+  const o=[`${nth}, 많이 움직인 ${kr?'국내':'해외'} 종목과 이유`,'',`기간: ${span}${wk==='now'?' (아직 끝나지 않은 주)':''}`];
+  if(mk.length)o.push(`한 주 시장: ${mk.join(' · ')}`);
+  o.push('','✏️ 한 주 요약 두세 줄','');
+  list.forEach(({x,s},i)=>{
+    const w=weekWhy(x,s,r),b=s.bars&&s.bars[s.idx?s.idx.get(x.t):s.bars.findIndex(q=>q.time===x.t)];
+    const wk5=wkMul(days.map(t=>{const c=D.s[x.code]&&D.s[x.code].c[D.pos.get(t)];return c==null?null:c/1e4;}));
+    o.push(`${i+1}. ${s.name} ${w.gapOnly?`시가 ${pct(x.gap,1)}`:pct(x.chg,1)} · ${wkLab(x.t)}`);
+    if(w.gapOnly)o.push(`- 전날보다 ${pct(x.gap,1)}에서 시작해 ${pct(x.chg,1)}로 마감`);
+    if(wk5!=null)o.push(`- 한 주 동안: ${pct(wk5,1)}`);
+    if(w.am)o.push(`- 이유: ${x.chg<0?'내린':'오른'} 이유 기사는 못 찾음 (아래는 ${x.chg<0?'오를':'내릴'} 때 나온 기사)`);
+    else if(w.tag)o.push(`- 이유(자동 분류): ${w.tag}${w.flow?` · ${w.flow}`:''}`);
+    else if(!w.title&&!x.dt)o.push('- 이유: 다룬 기사를 못 찾음');
+    o.push('✏️ 무슨 일이 있었는지 직접 한두 문장');
+    const n=w.pin||(b&&b.news&&b.news.g!=='r'?b.news:null),d=b&&b.disc;
+    if(w.title){o.push(`- 기사: ${w.title}${n&&n.p?` (${n.p})`:''}`);if(n&&n.u)o.push(n.u);}
+    if(x.dt){o.push(`- 공시: ${x.dt}`);if(d&&d.u)o.push(d.u);}
+    o.push('- 차트',`${location.origin+location.pathname}#${x.code}/${x.t}`,'');
+  });
+  o.push('✏️ 이 중 한 종목만 조금 더 자세히','',
+    kr?'자료: 금융위원회 주식시세정보(공공데이터포털), DART, 네이버 뉴스 검색, Yahoo Finance(지수) / 정리: 캔들노트':'자료: Yahoo Finance, 미국 SEC EDGAR, 네이버 뉴스 검색 / 정리: 캔들노트',
+    '지나간 움직임을 정리한 글이며 투자 권유가 아닙니다. 투자 판단과 책임은 투자자 본인에게 있습니다.');
+  return o.join('\n');
+}
+$('weekdlg').addEventListener('click',async e=>{
   const dlg=$('weekdlg');
   if(e.target===dlg||e.target.closest('#wkclose')){dlg.close();return;}
-  const g=e.target.closest('#wkreg button');if(g){openWeek(g.dataset.r);return;}
+  const g=e.target.closest('#wkreg button');if(g){openWeek(g.dataset.r,WEEK.wk);return;}
+  const v=e.target.closest('#wkwhen button');if(v){openWeek(WEEK.r,v.dataset.w);return;}
+  if(e.target.closest('#wkblog')){
+    const btn=$('wkblog'),ta=$('wktext'),msg=$('wkmsg');btn.disabled=true;
+    try{
+      ta.value=await weekBlog();ta.hidden=false;
+      let ok=false;try{await navigator.clipboard.writeText(ta.value);ok=true;}catch(_){ta.focus();ta.select();try{ok=document.execCommand('copy');}catch(_){}}
+      msg.textContent=ok?'복사했어요. 블로그에 붙여넣고 ✏️ 줄을 채워 주세요.':'자동 복사가 안 됐어요. 아래 글을 직접 선택해서 복사해 주세요.';
+    }catch(_){msg.textContent='글을 만들지 못했어요. 잠시 뒤 다시 눌러 주세요.';}
+    btn.disabled=false;return;
+  }
   const w=e.target.closest('[data-wk]');if(w){const [code,t]=w.dataset.wk.split('/');dlg.close();const s=STOCKS.find(x=>x.code===code);if(s)go(s,{date:t,push:true});}
 });
 $('weekdlg').addEventListener('close',()=>setHash(false));
